@@ -54,7 +54,7 @@ public struct ValorarVisitaView: View {
         .confirmationDialog(Text("¿Descartar esta visita?", bundle: .module), isPresented: $descartando, titleVisibility: .visible) {
             if let visita = encontradas.first {
                 Button(role: .destructive) { descartar(visita) } label: { Text("Esta vez no", bundle: .module) }
-                if visita.origen == .ubicacion {
+                if visita.origen == .ubicacion, visita.restaurante != nil {
                     Button(role: .destructive) { descartar(visita, silenciar: true) } label: {
                         Text("Silenciar este sitio", bundle: .module)
                     }

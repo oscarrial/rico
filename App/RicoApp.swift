@@ -38,7 +38,11 @@ struct RicoApp: App {
 
         // Avisos «¿Qué tal en…?»: el delegado tiene que estar antes de terminar el arranque
         // para recibir el toque que abrió la app.
-        DelegadoNotificaciones.activar()
+        DelegadoNotificaciones.activar { id in
+            guard let perfil = AlmacenApp.perfilCaptura else { return false }
+            let contexto = AlmacenApp.contenedor(usuario: UUID(uuidString: perfil)).mainContext
+            return (try? AccionesBandeja.pendientes(en: contexto).contains { $0.id == id }) == true
+        }
 
         // «¿Has comido en…?» por ubicación: iOS puede abrir la app en segundo plano para
         // entregar una visita, así que el detector tiene que estar listo desde el arranque.
@@ -110,16 +114,29 @@ struct RicoApp: App {
                         try ContenedorRico.borrarTodo(en: abierto.mainContext)
                     }
                     AlmacenApp.cambiarPerfil(AlmacenApp.perfilCaptura)
+                    depurarPistas()
                     actualizarSincronizador(usuarioDelContenedor: nuevo, contenedor: abierto)
                 }
                 .onChange(of: cuenta.sesion?.id) {
                     actualizarSincronizador(usuarioDelContenedor: usuarioDelContenedor, contenedor: contenedor)
                 }
-                .onChange(of: fasePantalla) { _, fase in
-                    if fase == .active { sincronizador?.programar(tras: .zero) }
+                .onChange(of: fasePantalla, initial: true) { _, fase in
+                    if fase == .active {
+                        depurarPistas()
+                        sincronizador?.programar(tras: .zero)
+                    }
                 }
         }
         .modelContainer(contenedor)
+    }
+
+    private func depurarPistas() {
+        #if DEBUG
+        if ModoCaptura.actual != nil { return }
+        #endif
+        guard let perfil = AlmacenApp.perfilCaptura,
+              (usuarioDelContenedor?.uuidString ?? "local") == perfil else { return }
+        try? AccionesBandeja.purgarPistasCaducadas(en: contenedor.mainContext)
     }
 
     /// Sincroniza la base abierta solo si es la de la cuenta con sesión. Al cambiar de usuario

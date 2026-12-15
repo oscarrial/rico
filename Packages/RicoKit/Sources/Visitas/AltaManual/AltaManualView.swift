@@ -1,4 +1,6 @@
 import SwiftUI
+import SwiftData
+import CoreLocationUI
 import DesignSystem
 import Modelos
 import RicoCore
@@ -12,6 +14,9 @@ public struct AltaManualView: View {
     @State private var buscando = false
     @State private var fallo = false
     @State private var ruta = NavigationPath()
+    @State private var buscarAlrededor: UUID?
+    @Query(filter: #Predicate<Visita> { $0.estadoRaw == "valorada" }, sort: \Visita.fecha, order: .reverse)
+    private var visitas: [Visita]
 
     /// Pasos del alta a mano: primero el formulario, después la ficha.
     enum PasoManual: Hashable {
@@ -20,14 +25,46 @@ public struct AltaManualView: View {
     }
 
     private let buscador: any BuscadorLugares
+    private let cercanos: any BuscadorAlrededor
 
-    public init(buscador: any BuscadorLugares = BuscadorMapKit()) {
+    public init(buscador: any BuscadorLugares = BuscadorMapKit(), cercanos: any BuscadorAlrededor = BuscadorMapKit()) {
         self.buscador = buscador
+        self.cercanos = cercanos
+    }
+
+    private var recientes: [Restaurante] {
+        var vistos = Set<UUID>()
+        var sitios: [Restaurante] = []
+        for visita in visitas {
+            if let sitio = visita.restaurante, vistos.insert(sitio.id).inserted {
+                sitios.append(sitio)
+                if sitios.count == 4 { break }
+            }
+        }
+        return sitios
     }
 
     public var body: some View {
         NavigationStack(path: $ruta) {
             List {
+                if texto.recortado.isEmpty {
+                    Section {
+                        LocationButton(.currentLocation) {
+                            buscarAlrededor = UUID()
+                        }
+                        .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo)
+                        .disabled(buscando)
+                    } header: {
+                        Text("Cerca de mí", bundle: .module)
+                    }
+                }
+                if buscando {
+                    ProgressView { Text("Buscando sitios…", bundle: .module) }
+                } else if fallo {
+                    Text("No se pudo buscar. Prueba por nombre o añade el sitio a mano.", bundle: .module)
+                } else if resultados.isEmpty && (texto.recortado.count >= 2 || buscarAlrededor != nil) {
+                    Text("No encontramos ningún sitio. Puedes añadirlo a mano.", bundle: .module)
+                }
                 ForEach(resultados) { lugar in
                     NavigationLink(value: lugar) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -42,7 +79,26 @@ public struct AltaManualView: View {
                         .padding(.vertical, 4)
                     }
                 }
-                if !texto.recortado.isEmpty {
+                if texto.recortado.isEmpty {
+                    let sitios = recientes
+                    if !sitios.isEmpty {
+                        Section {
+                            ForEach(sitios) { sitio in
+                                NavigationLink(value: sitio) {
+                                    VStack(alignment: .leading) {
+                                        Text(sitio.nombre).font(.rico(.headline, peso: .heavy))
+                                        if let lugar = sitio.direccion ?? sitio.ciudad {
+                                            Text(lugar).font(.rico(.footnote, peso: .semibold))
+                                        }
+                                    }
+                                    .frame(minHeight: Medidas.toqueMinimo)
+                                }
+                            }
+                        } header: {
+                            Text("Recientes", bundle: .module)
+                        }
+                    }
+                } else {
                     NavigationLink(value: PasoManual.formulario(texto.recortado)) {
                         Label {
                             Text("Añadir «\(texto.recortado)» a mano", bundle: .module)
@@ -58,7 +114,6 @@ public struct AltaManualView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color.ricoFondo)
-            .overlay { estado }
             .navigationTitle(Text("Nueva visita", bundle: .module))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
@@ -66,7 +121,9 @@ public struct AltaManualView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("¿Dónde has comido?", bundle: .module)
             )
-            .task(id: texto) { await buscar() }
+            .onChange(of: texto) { _, _ in buscarAlrededor = nil }
+            .onDisappear { buscarAlrededor = nil }
+            .task(id: Consulta(texto: texto, alrededor: buscarAlrededor)) { await buscar() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { cerrar() } label: { Text("Cancelar", bundle: .module) }
@@ -76,6 +133,9 @@ public struct AltaManualView: View {
                         Text("A mano", bundle: .module)
                     }
                 }
+            }
+            .navigationDestination(for: Restaurante.self) { sitio in
+                FichaRapidaView(modelo: FichaRapidaModelo(restaurante: sitio)) { _ in cerrar() }
             }
             .navigationDestination(for: LugarEncontrado.self) { lugar in
                 FichaRapidaView(modelo: FichaRapidaModelo(lugar: lugar)) { _ in
@@ -98,40 +158,27 @@ public struct AltaManualView: View {
         .tint(.ricoTomate)
     }
 
-    @ViewBuilder
-    private var estado: some View {
-        if fallo {
-            EstadoVacio(
-                simbolo: "wifi.exclamationmark",
-                titulo: Text("No se pudo buscar", bundle: .module),
-                texto: Text("Comprueba la conexión y vuelve a intentarlo.", bundle: .module)
-            )
-        } else if resultados.isEmpty, !buscando, texto.recortado.count >= 2 {
-            EstadoVacio(
-                simbolo: "mappin.slash",
-                titulo: Text("No aparece en el mapa", bundle: .module),
-                texto: Text("Puedes añadirlo escribiendo su nombre.", bundle: .module)
-            ) {
-                NavigationLink(value: PasoManual.formulario(texto.recortado)) {
-                    Text("Añadir «\(texto.recortado)» a mano", bundle: .module)
-                }
-                .buttonStyle(.ricoPrincipal)
-                .padding(.horizontal, 40)
-            }
-        } else if texto.recortado.isEmpty {
-            // La búsqueda y «A mano» ya están a la vista: no hace falta explicarlos.
-            EstadoVacio(simbolo: "magnifyingglass", titulo: Text("Busca el restaurante", bundle: .module))
-        }
+    private struct Consulta: Equatable {
+        let texto: String
+        let alrededor: UUID?
     }
 
     private func buscar() async {
-        // Espera a que el usuario deje de escribir.
-        try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled else { return }
+        fallo = false
+        resultados = []
+        buscando = false
+        let cerca = buscarAlrededor != nil && texto.recortado.isEmpty
+        guard cerca || texto.recortado.count >= 2 else { return }
         buscando = true
-        defer { buscando = false }
+        defer { if !Task.isCancelled { buscando = false } }
         do {
-            let encontrados = try await buscador.buscar(texto)
+            let encontrados: [LugarEncontrado]
+            if cerca {
+                encontrados = try await cercanos.cercaDeMi()
+            } else {
+                try await Task.sleep(for: .milliseconds(300))
+                encontrados = try await buscador.buscar(texto)
+            }
             guard !Task.isCancelled else { return }
             resultados = encontrados
             fallo = false
@@ -141,7 +188,7 @@ public struct AltaManualView: View {
                 Registro.busqueda.error("Falló la búsqueda de lugares: \(String(describing: error), privacy: .private)")
             }
             resultados = []
-            fallo = (error as? CancellationError) == nil && texto.recortado.count >= 2
+            fallo = !(error is CancellationError)
         }
     }
 }

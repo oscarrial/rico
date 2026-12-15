@@ -140,8 +140,11 @@ public final class NotificadorLocal: Notificador {
 public final class DelegadoNotificaciones: NSObject, UNUserNotificationCenterDelegate {
     public static let compartido = DelegadoNotificaciones()
 
+    private var siguePendiente: @MainActor (UUID) -> Bool = { _ in false }
+
     /// Pone el delegado y registra las acciones. Llamar al arrancar la app.
-    public static func activar() {
+    public static func activar(siguePendiente: @escaping @MainActor (UUID) -> Bool) {
+        compartido.siguePendiente = siguePendiente
         UNUserNotificationCenter.current().delegate = compartido
         NotificadorLocal.registrarCategorias()
     }
@@ -155,11 +158,18 @@ public final class DelegadoNotificaciones: NSObject, UNUserNotificationCenterDel
               let url = URL(string: texto), let id = EnlaceVisita.visita(de: url)
         else { return }
         if response.actionIdentifier == NotificadorLocal.accionAplazar {
-            await NotificadorLocal().programar(id, retraso: 60 * 60, aplazada: true)
+            await aplazar(id)
         } else if response.actionIdentifier == NotificadorLocal.accionValorar
                     || response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             await MainActor.run { AperturaVisita.compartida.pendiente = id }
         }
+    }
+
+    private func aplazar(_ id: UUID) async {
+        guard siguePendiente(id) else { return }
+        let avisos = NotificadorLocal()
+        await avisos.programar(id, retraso: 60 * 60, aplazada: true)
+        if !siguePendiente(id) { avisos.cancelar(visitaID: id) }
     }
 
     public nonisolated func userNotificationCenter(

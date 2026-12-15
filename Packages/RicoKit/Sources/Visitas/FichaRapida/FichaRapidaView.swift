@@ -38,7 +38,15 @@ public struct FichaRapidaView: View {
     public init(
         modelo: FichaRapidaModelo,
         sugeridor: any SugeridorFotos = SugeridorFotosCarrete(),
-        alCambiarSitio: (() -> Void)? = nil,
+        alGuardar: @escaping (Visita) -> Void = { _ in }
+    ) {
+        self.init(modelo: modelo, sugeridor: sugeridor, alCambiarSitio: nil, alGuardar: alGuardar)
+    }
+
+    public init(
+        modelo: FichaRapidaModelo,
+        sugeridor: any SugeridorFotos = SugeridorFotosCarrete(),
+        alCambiarSitio: (() -> Void)?,
         alDescartar: (() -> Void)? = nil,
         alGuardar: @escaping (Visita) -> Void = { _ in }
     ) {
@@ -80,7 +88,9 @@ public struct FichaRapidaView: View {
                 if detalles {
                     seccionPlatos
                     seccionFotos
-                        .task(id: modelo.fecha) { await cargarSugeridas() }
+                        .task(id: ContextoFoto(fecha: modelo.fecha, latitud: modelo.latitud, longitud: modelo.longitud)) {
+                            await cargarSugeridas()
+                        }
                     seccionNotas
                 }
                 if let alDescartar {
@@ -158,10 +168,11 @@ public struct FichaRapidaView: View {
                         .frame(minHeight: Medidas.toqueMinimo)
                 }
             }
-            if modelo.esManual && detalles {
+            if modelo.esManual {
                 DatePicker(selection: $modelo.fecha, in: ...Date.now) {
                     Text("Fecha", bundle: .module)
                 }
+                .datePickerStyle(.compact)
                 .font(.rico(.subheadline, peso: .semibold))
                 .tint(.ricoTomate)
                 .padding(.top, 6)
@@ -499,6 +510,12 @@ public struct FichaRapidaView: View {
             Registro.datos.error("No se pudo guardar la visita: \(String(describing: error), privacy: .private)")
             mostrarErrorGuardar = true
         }
+    }
+
+    private struct ContextoFoto: Equatable {
+        let fecha: Date
+        let latitud: Double?
+        let longitud: Double?
     }
 
     private func cargarSugeridas() async {

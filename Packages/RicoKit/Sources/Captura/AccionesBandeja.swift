@@ -34,6 +34,30 @@ public enum AccionesBandeja {
         visita.detalleCaptura.lugares
     }
 
+    /// Una pista sin sede, sin alternativas y sin cambios del usuario no se conserva
+    /// más allá de un día. Los borradores de versiones anteriores no llevan este detalle.
+    public static func purgarPistasCaducadas(en contexto: ModelContext, ahora: Date = .now) throws {
+        let limite = ahora.addingTimeInterval(-86400)
+        let borrador = EstadoVisita.borrador.rawValue
+        let candidatas = try contexto.fetch(FetchDescriptor<Visita>(predicate: #Predicate {
+            $0.estadoRaw == borrador && $0.fecha < limite
+        }))
+        var cambios = false
+        for visita in candidatas {
+            guard visita.origen == .pago, visita.sugerenciasLocales != nil, visita.restaurante == nil,
+                  visita.estrellas == nil, visita.resena == nil, visita.volveriaRaw == nil,
+                  visita.ocasion == nil, visita.comensales == 1, visita.pagueTodo,
+                  (visita.platos ?? []).isEmpty, (visita.fotos ?? []).isEmpty,
+                  visita.importe == visita.pago?.importe else { continue }
+            let detalle = visita.detalleCaptura
+            guard !detalle.elegido, detalle.lugares.isEmpty, let fecha = detalle.recepcion, fecha < limite else { continue }
+            eliminarPago(visita, en: contexto)
+            contexto.delete(visita)
+            cambios = true
+        }
+        if cambios { try contexto.save() }
+    }
+
     /// Visitas en borrador, la más reciente primero.
     public static func pendientes(en contexto: ModelContext) throws -> [Visita] {
         let borrador = EstadoVisita.borrador.rawValue
@@ -44,7 +68,7 @@ public enum AccionesBandeja {
         return try contexto.fetch(descriptor)
     }
 
-    /// «Elegir sitio»: pone el restaurante a la visita y aprende el nombre del pago para la próxima vez.
+    /// «Elegir sitio»: asocia la sede. El alias solo se aprende al confirmar la visita.
     @discardableResult
     public static func asignar(_ visita: Visita, lugar: LugarEncontrado, en contexto: ModelContext) throws -> Restaurante {
         let restaurante = try contexto.restaurante(para: lugar)

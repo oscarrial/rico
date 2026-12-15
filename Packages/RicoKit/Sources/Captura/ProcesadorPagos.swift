@@ -84,6 +84,7 @@ public final class ProcesadorPagos {
         }
         guard sigueActivo(), !Task.isCancelled else { return .ignorado }
         do {
+            try AccionesBandeja.purgarPistasCaducadas(en: contexto, ahora: fecha)
             let coincidencia = try candidatos(limpio, posicion: posicion, mapa: encontrados)
             return try await guardar(limpio, importe: importe, fecha: fecha, posicion: posicion,
                                      opciones: coincidencia, gastronomico: ClasificadorComercio.pareceComida(comercio))
@@ -166,6 +167,11 @@ public final class ProcesadorPagos {
             if let claro = opciones.asignado, !detalle.lugares.isEmpty {
                 return detalle.lugares.contains { $0.coincide(con: claro) }
             }
+            if !detalle.lugares.isEmpty, !opciones.sugerencias.isEmpty {
+                return opciones.sugerencias.contains { opcion in
+                    detalle.lugares.contains { $0.coincide(con: opcion) }
+                }
+            }
             if detalle.comercio == limpio { return true }
             guard let restaurante = visita.restaurante else { return false }
             return LimpiadorComercio.limpiar(restaurante.nombre) == limpio
@@ -193,7 +199,12 @@ public final class ProcesadorPagos {
             visita.restaurante = try contexto.restaurante(para: claro)
         }
         if visita.restaurante != nil { detalle.lugares = [] }
-        else if !opciones.sugerencias.isEmpty { detalle.lugares = opciones.sugerencias }
+        else if !opciones.sugerencias.isEmpty {
+            let comunes = opciones.sugerencias.filter { opcion in
+                detalle.lugares.contains { $0.coincide(con: opcion) }
+            }
+            detalle.lugares = comunes.isEmpty ? opciones.sugerencias : comunes
+        }
         visita.origen = .pago
         let estado: EstadoPago = visita.restaurante != nil ? .asignado : (detalle.lugares.isEmpty ? .pendiente : .propuesto)
         if let importe {

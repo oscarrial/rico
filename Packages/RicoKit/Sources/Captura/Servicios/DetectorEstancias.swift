@@ -35,9 +35,6 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
         self.preferencias = preferencias
         super.init()
         // Nunca adjudicar al primer usuario las preferencias antiguas sin propietario.
-        for clave in ["estancias.activo", "estancias.noches", "estancias.silenciados"] {
-            preferencias.removeObject(forKey: clave)
-        }
         perfil = preferencias.string(forKey: "estancias.perfil")
         autorizacion = gestor.authorizationStatus
         gestor.delegate = self
@@ -60,6 +57,9 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
     public func borrarHistorial() {
         version = UUID()
         HistorialEstancias(preferencias: preferencias, perfil: perfil).borrar()
+        for clave in ["estancias.activo", "estancias.noches", "estancias.silenciados"] {
+            preferencias.removeObject(forKey: clave)
+        }
     }
 
     /// Al arrancar la app: vuelve a vigilar si estaba activo y hay permiso.
@@ -74,6 +74,7 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
         guard perfil != nil else { return }
         activo = true
         preferencias.set(true, forKey: claveActivo)
+        preferencias.set(Date(), forKey: claveActivo + ".desde")
         if autorizacion == .authorizedAlways {
             gestor.startMonitoringVisits()
         } else {
@@ -84,6 +85,7 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
     public func desactivar() {
         activo = false
         preferencias.removeObject(forKey: claveActivo)
+        preferencias.removeObject(forKey: claveActivo + ".desde")
         gestor.stopMonitoringVisits()
         borrarHistorial()
     }
@@ -113,6 +115,9 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
 
     private func procesar(_ estancia: Estancia) async {
         guard vigilando, let perfil, let contexto = contexto?() else { return }
+        // Core Location puede entregar eventos anteriores al cambio de cuenta.
+        if let desde = preferencias.object(forKey: claveActivo + ".desde") as? Date,
+           estancia.llegada < desde { return }
         let versionInicial = version
         let procesador = ProcesadorEstancias(
             contexto: contexto,

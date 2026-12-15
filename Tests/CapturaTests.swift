@@ -244,6 +244,20 @@ struct CapturaTests {
         #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 3)
     }
 
+    @Test func caducaSoloLaPistaNuevaSinResolver() async throws {
+        let manual = Visita(fecha: ahora, origen: .manual)
+        let anterior = Visita(fecha: ahora, origen: .pago)
+        contexto.insert(manual)
+        contexto.insert(anterior)
+        try contexto.save()
+        await procesador().procesar(comercio: "RTE CASA PEPE", importe: "19 EUR")
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 3)
+        try AccionesBandeja.purgarPistasCaducadas(en: contexto, ahora: ahora.addingTimeInterval(86401))
+        let visitas = try contexto.fetch(FetchDescriptor<Visita>())
+        #expect(Set(visitas.map(\.id)) == [manual.id, anterior.id])
+        #expect(try contexto.fetchCount(FetchDescriptor<PagoCapturado>()) == 0)
+    }
+
     @Test(arguments: ["-23,40 €", "EUR 1,2.34", "23,40", "23,40 XYZ", "$30", "1.234 EUR", "4..99 €"])
     func sinInventarDivisasNiConvertirAbonos(texto: String) {
         #expect(ProcesadorPagos.leerImporte(texto) == nil)
@@ -468,7 +482,7 @@ struct EstanciasTests {
         #expect(notificador.preguntas == [taberna.nombre])
     }
 
-    @Test func hoyNoImpideLaSegundaSenalPeroNoSilenciaElSitio() async throws {
+    @Test func descarteDeHoyBloqueaLaSegundaSenalPeroNoSilenciaElSitio() async throws {
         buscador.lugares = [taberna]
         _ = await procesador.procesar(estancia(minutos: 75))
         let visita = try #require(try contexto.fetch(FetchDescriptor<Visita>()).first)
@@ -478,6 +492,28 @@ struct EstanciasTests {
         #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
         let manana = llegada.addingTimeInterval(86400)
         #expect(await procesador.procesar(estancia(minutos: 75, desde: manana)) != nil)
+    }
+
+    @Test func pagoDescartadoNoReapareceConUnaEstanciaTardia() async throws {
+        buscador.lugares = [taberna]
+        _ = await recibirPago()
+        let visita = try #require(try contexto.fetch(FetchDescriptor<Visita>()).first)
+        try AccionesBandeja.descartar(visita, en: contexto, historial: historial)
+        #expect(await procesador.procesar(estancia(minutos: 75)) == nil)
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
+        #expect(try contexto.fetchCount(FetchDescriptor<PagoCapturado>()) == 0)
+    }
+
+    @Test func unaVisitaValoradaConservaSuImporte() async throws {
+        let visita = Visita(fecha: llegada, origen: .manual)
+        visita.restaurante = try contexto.restaurante(para: taberna)
+        visita.estado = .valorada
+        visita.importe = Importe(centimos: 2050)
+        contexto.insert(visita)
+        try contexto.save()
+        #expect(await recibirPago() == .ignorado)
+        #expect(visita.importeCentimos == 2050)
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 1)
     }
 
     @Test func losPerfilesNoCompartenHistorial() {

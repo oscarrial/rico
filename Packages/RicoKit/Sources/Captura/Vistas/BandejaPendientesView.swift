@@ -90,7 +90,7 @@ public struct BandejaPendientesView: View {
                 set: { if !$0 { paraDescartar = nil } }
             ), titleVisibility: .visible, presenting: paraDescartar) { visita in
                 Button(role: .destructive) { descartar(visita) } label: { Text("Esta vez no", bundle: .module) }
-                if visita.origen == .ubicacion {
+                if visita.origen == .ubicacion, visita.restaurante != nil {
                     Button(role: .destructive) { descartar(visita, silenciar: true) } label: {
                         Text("Silenciar este sitio", bundle: .module)
                     }

@@ -45,6 +45,30 @@ struct FichaRapidaTests {
         #expect(throws: ErrorFicha.sinNota) { try modelo.guardar(en: contexto) }
     }
 
+    @Test func corregirSitioConservaBorradorYFechaDePago() throws {
+        let visita = Visita(origen: .pago)
+        contexto.insert(visita)
+        visita.restaurante = try contexto.restaurante(para: grelo)
+        let fechaPago = visita.fecha
+        let modelo = FichaRapidaModelo(visita: visita)
+        modelo.estrellas = 4.5
+        modelo.notas = "Pedir las filloas"
+        modelo.importeTexto = "24,50"
+        modelo.fecha = fechaPago.addingTimeInterval(-3600)
+        let correcto = Restaurante(nombre: "Casa do Mar")
+        contexto.insert(correcto)
+        visita.restaurante = correcto
+        modelo.actualizarSitio(correcto)
+        #expect(modelo.nombreRestaurante == "Casa do Mar")
+        let guardada = try modelo.guardar(en: contexto)
+        #expect(guardada.id == visita.id)
+        #expect(guardada.restaurante?.id == correcto.id)
+        #expect(guardada.estrellas == 4.5)
+        #expect(guardada.importeCentimos == 2450)
+        #expect(guardada.resena == "Pedir las filloas")
+        #expect(guardada.fecha == fechaPago)
+    }
+
     @Test func pagoSinRepartoNoSuponePrecioIndividual() throws {
         let modelo = FichaRapidaModelo(lugar: grelo)
         modelo.estrellas = 4

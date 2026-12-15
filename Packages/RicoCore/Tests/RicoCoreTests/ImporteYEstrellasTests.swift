@@ -66,7 +66,7 @@ struct EstrellasTests {
 struct FiltroPagosTests {
     let ahora = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test func ignoraImportesPequenos() {
+    @Test func soloIgnoraImportesPequenosSiHayUnMinimo() {
         let pago = PagoEntrante(comercio: "CAFE MOLINO", importe: Importe(centimos: 180), fecha: ahora)
         #expect(FiltroPagos().evaluar(pago, recientes: []) == .aceptar)
         #expect(FiltroPagos(importeMinimo: Importe(centimos: 500)).evaluar(pago, recientes: []) == .ignorarImporte)

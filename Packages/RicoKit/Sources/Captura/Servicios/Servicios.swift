@@ -18,7 +18,10 @@ public struct Coordenada: Sendable, Hashable {
     public func valida(en instante: Date, antiguedadMaxima: TimeInterval = 60) -> Bool {
         guard (-90...90).contains(latitud), (-180...180).contains(longitud) else { return false }
         if let precisionMetros, !(0...50).contains(precisionMetros) { return false }
-        if let fecha, !(-5...antiguedadMaxima).contains(instante.timeIntervalSince(fecha)) { return false }
+        if let fecha {
+            let edad = instante.timeIntervalSince(fecha)
+            guard edad >= -5, edad <= antiguedadMaxima else { return false }
+        }
         return true
     }
 
@@ -42,12 +45,11 @@ public protocol ProveedorUbicacion {
 /// Avisos locales para valorar una visita.
 @MainActor
 public protocol Notificador {
-    /// Programa «¿Qué tal en <sitio>?» para dentro de `retraso` segundos.
-    /// - Parameter sitio: `nil` si aún no se sabe dónde fue.
+    /// Solicita un aviso. El adaptador de iOS oculta los detalles hasta desbloquear.
     func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe?, retraso: TimeInterval) async
     /// Quita el aviso pendiente de esa visita (ya valorada o descartada).
     func cancelar(visitaID: UUID)
-    /// «¿Has comido en <sitio>?» al salir de un restaurante tras una estancia larga.
+    /// Aviso al salir de un restaurante tras una estancia larga.
     func programarEstancia(visitaID: UUID, sitio: String, desde: Date, hasta: Date) async
 }
 

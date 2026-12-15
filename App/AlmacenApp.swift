@@ -24,7 +24,10 @@ enum AlmacenApp {
 
     static func cambiarPerfil(_ perfil: String?) {
         let anterior = UserDefaults.standard.string(forKey: "usuarioActivo")
-        if anterior != perfil {
+        // Al actualizar, retira una sola vez los avisos antiguos con importes visibles.
+        let clave = "rico.avisosPrivados.v1"
+        if anterior != perfil || !UserDefaults.standard.bool(forKey: clave) {
+            UserDefaults.standard.set(true, forKey: clave)
             NotificadorLocal.cerrarPerfil()
             AperturaVisita.compartida.pendiente = nil
             UserDefaults.standard.set(perfil, forKey: "usuarioActivo")
