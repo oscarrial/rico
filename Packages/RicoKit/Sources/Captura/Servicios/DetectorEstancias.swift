@@ -17,14 +17,16 @@ import Visitas
 public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
     public static let compartido = DetectorEstancias()
 
-    static let claveActivo = "estancias.activo"
+    private var perfil: String?
+    private var claveActivo: String { "estancias.\(perfil ?? "pausa").activo" }
+    private var version = UUID()
 
     /// El usuario quiere que Rico pregunte tras estar un rato en un restaurante.
     public private(set) var activo = false
     public private(set) var autorizacion: CLAuthorizationStatus = .notDetermined
 
     /// La base donde guardar las visitas. La pone la app al arrancar (ver `RicoApp`).
-    @ObservationIgnored public var contexto: (@MainActor () -> ModelContext)?
+    @ObservationIgnored public var contexto: (@MainActor () -> ModelContext?)?
 
     @ObservationIgnored private let gestor = CLLocationManager()
     @ObservationIgnored private let preferencias: UserDefaults
@@ -32,13 +34,33 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
     public init(preferencias: UserDefaults = .standard) {
         self.preferencias = preferencias
         super.init()
-        activo = preferencias.bool(forKey: Self.claveActivo)
+        // Nunca adjudicar al primer usuario las preferencias antiguas sin propietario.
+        for clave in ["estancias.activo", "estancias.noches", "estancias.silenciados"] {
+            preferencias.removeObject(forKey: clave)
+        }
+        perfil = preferencias.string(forKey: "estancias.perfil")
         autorizacion = gestor.authorizationStatus
         gestor.delegate = self
     }
 
     /// `true` si de verdad se están vigilando las visitas.
-    public var vigilando: Bool { activo && autorizacion == .authorizedAlways }
+    public var vigilando: Bool { perfil != nil && activo && autorizacion == .authorizedAlways }
+
+    public func cambiarPerfil(_ nuevo: String?) {
+        if perfil != nuevo {
+            desactivar()
+            perfil = nuevo
+            preferencias.set(nuevo, forKey: "estancias.perfil")
+        }
+        activo = nuevo != nil && preferencias.bool(forKey: claveActivo)
+        if vigilando { gestor.startMonitoringVisits() }
+        else { gestor.stopMonitoringVisits() }
+    }
+
+    public func borrarHistorial() {
+        version = UUID()
+        HistorialEstancias(preferencias: preferencias, perfil: perfil).borrar()
+    }
 
     /// Al arrancar la app: vuelve a vigilar si estaba activo y hay permiso.
     public func arrancarSiProcede() {
@@ -49,8 +71,9 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
 
     /// Lo pide el usuario. Si falta el permiso «Siempre», se pide; al concederlo se empieza.
     public func activar() {
+        guard perfil != nil else { return }
         activo = true
-        preferencias.set(true, forKey: Self.claveActivo)
+        preferencias.set(true, forKey: claveActivo)
         if autorizacion == .authorizedAlways {
             gestor.startMonitoringVisits()
         } else {
@@ -60,8 +83,9 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
 
     public func desactivar() {
         activo = false
-        preferencias.set(false, forKey: Self.claveActivo)
+        preferencias.removeObject(forKey: claveActivo)
         gestor.stopMonitoringVisits()
+        borrarHistorial()
     }
 
     // MARK: CLLocationManagerDelegate
@@ -88,11 +112,17 @@ public final class DetectorEstancias: NSObject, CLLocationManagerDelegate {
     }
 
     private func procesar(_ estancia: Estancia) async {
-        guard activo, let contexto = contexto?() else { return }
+        guard vigilando, let perfil, let contexto = contexto?() else { return }
+        let versionInicial = version
         let procesador = ProcesadorEstancias(
             contexto: contexto,
             buscador: BuscadorPuntosCercanosMapKit(),
-            notificador: NotificadorLocal()
+            notificador: NotificadorLocal(),
+            historial: HistorialEstancias(preferencias: preferencias, perfil: perfil),
+            sigueActivo: { [weak self] in
+                guard let self else { return false }
+                return self.version == versionInicial && self.vigilando && self.contexto?() === contexto
+            }
         )
         await procesador.procesar(estancia)
     }

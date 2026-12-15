@@ -79,7 +79,7 @@ public extension ListaRemota {
 public extension VisitaRemota {
     init(_ m: Visita, usuario: UUID) {
         self.init(
-            id: m.id, usuarioID: usuario, restauranteID: m.restaurante?.id, pagoID: m.pago?.id,
+            id: m.id, usuarioID: usuario, restauranteID: m.restaurante?.id, pagoID: nil,
             fecha: m.fecha, estado: m.estadoRaw, estrellas: m.estrellas, resena: m.resena,
             volveria: m.volveriaRaw, importeCentimos: m.importeCentimos, divisa: m.divisa,
             comensales: m.comensales, pagueTodo: m.pagueTodo, ocasion: m.ocasion, origen: m.origenRaw,
@@ -87,7 +87,7 @@ public extension VisitaRemota {
         )
     }
 
-    /// Campos propios; `restaurante` y `pago` los pone el motor.
+    /// El motor resuelve el restaurante. La señal de pago es exclusiva del dispositivo.
     func volcar(en m: Visita) {
         m.fecha = fecha
         m.estadoRaw = estado

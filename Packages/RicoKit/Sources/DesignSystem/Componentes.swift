@@ -4,6 +4,7 @@ import UIKit
 /// Botón principal: cápsula tomate a todo el ancho.
 public struct BotonPrincipalStyle: ButtonStyle {
     @Environment(\.isEnabled) private var activo
+    @Environment(\.accessibilityReduceMotion) private var reducirMovimiento
 
     public init() {}
 
@@ -22,7 +23,7 @@ public struct BotonPrincipalStyle: ButtonStyle {
         } else {
             etiqueta
                 .background(Color.ricoTomate.opacity(activo ? 1 : 0.4), in: Capsule())
-                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .scaleEffect(configuration.isPressed && !reducirMovimiento ? 0.98 : 1)
                 .animation(.snappy(duration: 0.15), value: configuration.isPressed)
         }
     }
@@ -53,6 +54,7 @@ public extension ButtonStyle where Self == BotonSecundarioStyle {
 
 /// Grupo de opciones excluyentes con aspecto de pastillas («Sí / Quizá / No»).
 public struct Pastillas<Valor: Hashable>: View {
+    @Environment(\.dynamicTypeSize) private var tamano
     let opciones: [(valor: Valor, titulo: Text)]
     @Binding var seleccion: Valor?
     let altura: CGFloat
@@ -64,18 +66,22 @@ public struct Pastillas<Valor: Hashable>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
+        let disposicion = tamano >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        disposicion {
             ForEach(opciones.indices, id: \.self) { i in
                 let opcion = opciones[i]
                 let activa = seleccion == opcion.valor
                 Button {
                     seleccion = activa ? nil : opcion.valor
                 } label: {
-                    opcion.titulo
-                        .font(.rico(altura >= Medidas.toqueMinimo ? .subheadline : .footnote, peso: .heavy))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: altura)
+                    HStack(spacing: 4) {
+                        if activa { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        opcion.titulo.fixedSize(horizontal: false, vertical: true)
+                    }
+                        .font(.rico(.subheadline, peso: .heavy))
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, minHeight: max(altura, Medidas.toqueMinimo))
                         .foregroundStyle(activa ? Color.ricoSobreTomate : Color.ricoTinta)
                         .background(activa ? Color.ricoTomate : Color.ricoSuperficie, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(activa ? Color.ricoTomate : Color.ricoLinea, lineWidth: 1.5))
@@ -91,6 +97,7 @@ public struct Pastillas<Valor: Hashable>: View {
 /// Control segmentado de Rico («Pagué todo / Pagué mi parte»): hueco hundido y la opción activa
 /// en superficie. Siempre hay una elegida; para opciones que se pueden desmarcar, `Pastillas`.
 public struct ControlSegmentado<Valor: Hashable>: View {
+    @Environment(\.dynamicTypeSize) private var tamano
     let opciones: [(valor: Valor, titulo: Text)]
     @Binding var seleccion: Valor
 
@@ -100,17 +107,22 @@ public struct ControlSegmentado<Valor: Hashable>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        let vertical = tamano >= .xxLarge
+        let disposicion = vertical
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        disposicion {
             ForEach(opciones.indices, id: \.self) { i in
                 let opcion = opciones[i]
                 let activa = seleccion == opcion.valor
                 Button {
                     withAnimation(.snappy(duration: 0.25)) { seleccion = opcion.valor }
                 } label: {
-                    opcion.titulo
+                    HStack(spacing: 4) {
+                        if activa { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        opcion.titulo.fixedSize(horizontal: false, vertical: true)
+                    }
                         .font(.rico(.subheadline, peso: .heavy))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 6)
                         .foregroundStyle(activa ? Color.ricoTinta : Color.ricoSecundario)
                         .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo)
                         .background {
@@ -127,7 +139,7 @@ public struct ControlSegmentado<Valor: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Color.ricoSuperficieHundida, in: Capsule())
+        .background(Color.ricoSuperficieHundida, in: RoundedRectangle(cornerRadius: vertical ? Medidas.radioControl : 28))
         .sensoryFeedback(.selection, trigger: seleccion)
     }
 }

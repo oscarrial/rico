@@ -10,11 +10,25 @@ public struct AccesoView: View {
     @State private var nonce = ""
     @State private var entrando = false
     @State private var mostrandoCorreo = false
+    @State private var mostrandoEjemplo = false
     @State private var error: ErrorCuenta?
 
     public init() {}
 
     public var body: some View {
+        GeometryReader { geometria in
+            ScrollView {
+                contenido
+                    .frame(minHeight: geometria.size.height)
+            }
+        }
+        .background(Color.ricoFondo.ignoresSafeArea())
+        .sheet(isPresented: $mostrandoEjemplo) {
+            EjemploValoracion()
+        }
+    }
+
+    private var contenido: some View {
         VStack(spacing: 0) {
             Spacer()
 
@@ -28,16 +42,32 @@ public struct AccesoView: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
-            Text("Cada restaurante que pruebas, guardado solo.", bundle: .module)
+            Text("Acuérdate de qué pedir la próxima vez.", bundle: .module)
                 .font(.rico(.title3, peso: .bold))
                 .foregroundStyle(Color.ricoSecundario)
                 .multilineTextAlignment(.center)
                 .padding(.top, 20)
                 .padding(.horizontal, 32)
 
-            Spacer()
+            Button {
+                mostrandoEjemplo = true
+            } label: {
+                Text("Probar una valoración sin cuenta", bundle: .module)
+                    .font(.rico(.body, peso: .heavy))
+                    .foregroundStyle(Color.ricoTomateTexto)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: Medidas.toqueMinimo)
+            }
+            .padding(.horizontal, Medidas.margen)
+            .padding(.top, 12)
+
+            Spacer(minLength: 28)
 
             VStack(spacing: 12) {
+                Text("Entra para guardar tu diario y sincronizar las visitas y fotos de tu cuenta.", bundle: .module)
+                    .font(.rico(.subheadline, peso: .semibold))
+                    .foregroundStyle(Color.ricoSecundario)
+                    .multilineTextAlignment(.center)
                 SignInWithAppleButton(.continue) { peticion in
                     nonce = Nonce.aleatorio()
                     peticion.requestedScopes = [.email]

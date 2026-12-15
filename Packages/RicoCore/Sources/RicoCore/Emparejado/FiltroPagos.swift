@@ -30,7 +30,7 @@ public struct FiltroPagos: Sendable {
     public var tarjetasVigiladas: Set<String>?
     public var ventanaDuplicado: TimeInterval
 
-    public init(importeMinimo: Importe? = Importe(centimos: 500), tarjetasVigiladas: Set<String>? = nil, ventanaDuplicado: TimeInterval = 5 * 60) {
+    public init(importeMinimo: Importe? = nil, tarjetasVigiladas: Set<String>? = nil, ventanaDuplicado: TimeInterval = 120) {
         self.importeMinimo = importeMinimo
         self.tarjetasVigiladas = tarjetasVigiladas
         self.ventanaDuplicado = ventanaDuplicado
@@ -40,7 +40,7 @@ public struct FiltroPagos: Sendable {
         if let tarjetas = tarjetasVigiladas, let tarjeta = pago.tarjeta, !tarjetas.contains(tarjeta) {
             return .ignorarTarjeta
         }
-        if let minimo = importeMinimo, pago.importe < minimo {
+        if let minimo = importeMinimo, pago.importe.divisa == minimo.divisa, pago.importe < minimo {
             return .ignorarImporte
         }
         let limpio = LimpiadorComercio.limpiar(pago.comercio)

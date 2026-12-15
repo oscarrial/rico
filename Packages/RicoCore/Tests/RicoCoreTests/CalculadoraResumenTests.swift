@@ -91,8 +91,10 @@ struct CalculadoraResumenTests {
 
         #expect(cifras.visitas == 3)
         #expect(cifras.gasto == Importe(centimos: 10000, divisa: "EUR"))
-        // 15 + 50 + 20 entre 3 = 28,33
-        #expect(cifras.gastoMedioPorPersona == Importe(centimos: 2833, divisa: "EUR"))
+        // Solo una de las tres visitas tiene reparto conocido.
+        #expect(cifras.conImporte == 3)
+        #expect(cifras.conReparto == 1)
+        #expect(cifras.gastoMedioPorPersona == Importe(centimos: 1500, divisa: "EUR"))
         #expect(cifras.notaMedia == 4.5)
     }
 
@@ -121,7 +123,8 @@ struct CalculadoraResumenTests {
         let resumen = CalculadoraResumen.resumen(de: visitas, mes: fecha(10, 15), calendario: calendario)
 
         #expect(resumen.cifras.gasto == Importe(centimos: 5000, divisa: "EUR"))
-        #expect(resumen.cifras.gastoMedioPorPersona == Importe(centimos: 2500, divisa: "EUR"))
+        #expect(resumen.cifras.gastoMedioPorPersona == nil)
+        #expect(resumen.cifras.totalesPorDivisa == [Importe(centimos: 5000), Importe(centimos: 9000, divisa: "USD")])
         #expect(resumen.semanas.map(\.gasto.centimos).reduce(0, +) == 5000)
         #expect(resumen.divisa == "EUR")
     }
@@ -131,6 +134,21 @@ struct CalculadoraResumenTests {
         #expect(Importe.monedaPrincipal(["USD", "GBP"]) == "GBP")
         #expect(Importe.monedaPrincipal(["USD", "USD", "EUR"]) == "USD")
         #expect(Importe.monedaPrincipal([]) == nil)
+    }
+
+    @Test func importesParcialesYRepartoEnOtraDivisa() {
+        let visitas = [
+            visita(fecha(10, 2), euros: 64),
+            visita(fecha(10, 3)),
+            visita(fecha(10, 4), euros: 90, divisa: "USD", comensales: 3)
+        ]
+        let mes = CalculadoraResumen.resumen(de: visitas, mes: fecha(10, 15), calendario: calendario).cifras
+        #expect(mes.conImporte == 2)
+        #expect(mes.visitas == 3)
+        #expect(mes.gastoMedioPorPersona == nil)
+        let anual = CalculadoraResumen.resumenAnual(de: visitas, hasta: fecha(10, 15), calendario: calendario)
+        #expect(anual.conImporte == 2)
+        #expect(anual.totalesPorDivisa == mes.totalesPorDivisa)
     }
 
     @Test func sitiosNuevosYRepetidos() {
@@ -276,7 +294,7 @@ struct CalculadoraResumenTests {
             visita(fecha(3, 3), euros: 60, ciudad: "Madrid", cocina: "Japonesa"),
             visita(fecha(3, 8), euros: 20, ciudad: "vigo", cocina: "gallega"),
             visita(fecha(10, 2), euros: 30, ciudad: "Madrid", cocina: "Japonesa"),
-            visita(fecha(10, 3), euros: 15, divisa: "USD", ciudad: "Lisboa"),
+            visita(fecha(10, 3), euros: 15, divisa: "USD", ciudad: "Lisboa", cocina: "Portuguesa"),
             visita(fecha(10, 4), euros: 80, valorada: false, ciudad: "Oporto")
         ]
 
@@ -287,6 +305,8 @@ struct CalculadoraResumenTests {
         #expect(ano.meses.last?.mes == fecha(10, 1, 0))
         #expect(ano.meses.map(\.gasto.centimos) == [4000, 0, 0, 0, 8000, 0, 0, 0, 0, 0, 0, 3000])
         #expect(ano.visitas == 5)
+        #expect(ano.conImporte == 5)
+        #expect(ano.totalesPorDivisa == [Importe(centimos: 15000), Importe(centimos: 1500, divisa: "USD")])
         #expect(ano.gasto == Importe(centimos: 15000, divisa: "EUR"))
         #expect(ano.porCocina.map(\.nombre) == ["Japonesa", "Gallega"])
         #expect(ano.porCocina.map(\.gasto.centimos) == [9000, 6000])

@@ -19,7 +19,7 @@ let package = Package(
     targets: [
         .target(name: "Modelos", dependencies: ["RicoCore"]),
         .target(name: "DesignSystem", dependencies: ["RicoCore"], resources: [.process("Resources")]),
-        .target(name: "Visitas", dependencies: ["RicoCore", "Modelos", "DesignSystem"], resources: [.process("Resources")]),
+        .target(name: "Visitas", dependencies: ["RicoCore", "Modelos", "DesignSystem", "Sincronizacion"], resources: [.process("Resources")]),
         .target(
             name: "Cuenta",
             dependencies: [

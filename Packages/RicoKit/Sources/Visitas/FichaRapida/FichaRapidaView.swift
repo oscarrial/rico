@@ -16,9 +16,17 @@ public struct FichaRapidaView: View {
     @State private var seleccionFotos: [PhotosPickerItem] = []
     @State private var sugeridas: [FotoCarrete] = []
     @State private var mostrarErrorGuardar = false
+    @State private var detalles = false
+    @State private var preguntarLista = false
+    @State private var importando = 0
+    @State private var errorFoto = false
+    @Query(filter: #Predicate<Lista> { $0.tipoRaw == "quieroProbar" })
+    private var listasPorProbar: [Lista]
     @FocusState private var campoActivo: Campo?
 
     private let sugeridor: any SugeridorFotos
+    private let alCambiarSitio: (() -> Void)?
+    private let alDescartar: (() -> Void)?
     private let alGuardar: (Visita) -> Void
 
     enum Campo: Hashable {
@@ -30,23 +38,59 @@ public struct FichaRapidaView: View {
     public init(
         modelo: FichaRapidaModelo,
         sugeridor: any SugeridorFotos = SugeridorFotosCarrete(),
+        alCambiarSitio: (() -> Void)? = nil,
+        alDescartar: (() -> Void)? = nil,
         alGuardar: @escaping (Visita) -> Void = { _ in }
     ) {
         _modelo = State(initialValue: modelo)
         self.sugeridor = sugeridor
+        self.alCambiarSitio = alCambiarSitio
+        self.alDescartar = alDescartar
         self.alGuardar = alGuardar
+        _detalles = State(initialValue: modelo.esEdicion)
     }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 cabecera
                 notaEstrellas
-                tarjetaImporte
+                if detalles || !modelo.importeTexto.isEmpty || campoActivo == .importe { tarjetaImporte }
                 volverias
-                seccionPlatos
-                seccionFotos
-                seccionNotas
+                Button {
+                    campoActivo = nil
+                    detalles.toggle()
+                } label: {
+                    HStack {
+                        if detalles {
+                            Text("Ocultar detalles", bundle: .module)
+                        } else {
+                            Text("Añadir detalles", bundle: .module)
+                        }
+                        Spacer()
+                        Image(systemName: detalles ? "chevron.up" : "chevron.down")
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: Medidas.toqueMinimo)
+                    .contentShape(Rectangle())
+                }
+                .font(.rico(.body, peso: .heavy))
+                .foregroundStyle(Color.ricoTinta)
+                .accessibilityHint(Text("Importe, reparto, platos, fotos y notas", bundle: .module))
+                if detalles {
+                    seccionPlatos
+                    seccionFotos
+                        .task(id: modelo.fecha) { await cargarSugeridas() }
+                    seccionNotas
+                }
+                if let alDescartar {
+                    Button(action: alDescartar) {
+                        Text("Esta vez no", bundle: .module)
+                            .font(.rico(.subheadline, peso: .bold))
+                            .foregroundStyle(Color.ricoSecundario)
+                            .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo)
+                    }
+                }
             }
             .padding(.horizontal, Medidas.margen)
             .padding(.top, 8)
@@ -65,15 +109,31 @@ public struct FichaRapidaView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task { await cargarSugeridas() }
         .onChange(of: esPremium, initial: true) { _, premium in
             modelo.limiteFotos = premium ? nil : LimitesGratis.fotosPorVisita
         }
         .onChange(of: seleccionFotos) { _, nuevas in
-            Task { await anadirDelSelector(nuevas) }
+            guard !nuevas.isEmpty else { return }
+            importando += 1
+            Task {
+                await anadirDelSelector(nuevas)
+                importando -= 1
+            }
+        }
+        .confirmationDialog(Text("¿Quitar este sitio de «Quiero probar»?", bundle: .module), isPresented: $preguntarLista, titleVisibility: .visible) {
+            Button { guardar(quitarDeLista: true) } label: { Text("Guardar visita y quitarlo", bundle: .module) }
+            Button { guardar(quitarDeLista: false) } label: { Text("Guardar visita y mantenerlo", bundle: .module) }
+            Button(role: .cancel) {} label: { Text("Cancelar", bundle: .module) }
+        }
+        .alert(Text("No se pudo añadir una foto", bundle: .module), isPresented: $errorFoto) {
+            Button {} label: { Text("Cerrar", bundle: .module) }
+        } message: {
+            Text("Comprueba la conexión o elige otra foto.", bundle: .module)
         }
         .alert(Text("No se pudo guardar la visita", bundle: .module), isPresented: $mostrarErrorGuardar) {
-            Button { } label: { Text("Vale", bundle: .module) }
+            Button { } label: { Text("Cerrar", bundle: .module) }
+        } message: {
+            Text("Tus cambios siguen en esta ficha. Vuelve a intentarlo.", bundle: .module)
         }
         .permitePedirPremium()
     }
@@ -91,13 +151,24 @@ public struct FichaRapidaView: View {
                     .font(.rico(.subheadline, peso: .semibold))
                     .foregroundStyle(Color.ricoSecundario)
             }
-            if modelo.esManual {
+            if let alCambiarSitio {
+                Button(action: alCambiarSitio) {
+                    Text("Cambiar sitio", bundle: .module)
+                        .font(.rico(.subheadline, peso: .heavy))
+                        .frame(minHeight: Medidas.toqueMinimo)
+                }
+            }
+            if modelo.esManual && detalles {
                 DatePicker(selection: $modelo.fecha, in: ...Date.now) {
                     Text("Fecha", bundle: .module)
                 }
                 .font(.rico(.subheadline, peso: .semibold))
                 .tint(.ricoTomate)
                 .padding(.top, 6)
+            } else {
+                Text(modelo.fecha, format: .dateTime.day().month().year().hour().minute())
+                    .font(.rico(.footnote, peso: .semibold))
+                    .foregroundStyle(Color.ricoSecundario)
             }
         }
     }
@@ -123,38 +194,35 @@ public struct FichaRapidaView: View {
         Tarjeta {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Importe", bundle: .module)
+                    Text("Lo que pagaste", bundle: .module)
                         .font(.rico(.footnote, peso: .bold))
                         .foregroundStyle(Color.ricoSecundario)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .center, spacing: 4) {
                         TextField(text: $modelo.importeTexto, prompt: Text("0,00", bundle: .module)) {
                             Text("Importe", bundle: .module)
                         }
                         .keyboardType(.decimalPad)
                         .focused($campoActivo, equals: .importe)
                         .font(.rico(.title, peso: .black))
-                        .fixedSize()
-                        Text(verbatim: "€")
-                            .font(.rico(.title, peso: .black))
-                            .accessibilityHidden(true)
+                        Picker(selection: $modelo.divisa) {
+                            ForEach(divisas, id: \.self) { codigo in
+                                Text(verbatim: codigo).tag(codigo)
+                            }
+                        } label: {
+                            Text("Moneda", bundle: .module)
+                        }
+                        .pickerStyle(.menu)
+                        .frame(minHeight: Medidas.toqueMinimo)
+                    }
+                    if modelo.importeInvalido {
+                        Text("Revisa el importe o deja el campo vacío.", bundle: .module)
+                            .font(.rico(.footnote, peso: .semibold))
+                            .foregroundStyle(Color.ricoTomateTexto)
                     }
                 }
-
-                Stepper(value: $modelo.comensales, in: 1...30) {
-                    Text("^[\(modelo.comensales) comensal](inflect: true)", bundle: .module)
-                        .font(.rico(.body, peso: .bold))
+                if detalles, modelo.importe != nil {
+                    reparto
                 }
-
-                ControlSegmentado(
-                    opciones: [
-                        (true, Text("Pagué todo", bundle: .module)),
-                        (false, Text("Pagué mi parte", bundle: .module))
-                    ],
-                    seleccion: $modelo.pagueTodo
-                )
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text("Quién pagó", bundle: .module))
-
                 if let porPersona = modelo.textoPorPersona {
                     Text("\(porPersona) por persona", bundle: .module)
                         .font(.rico(.subheadline, peso: .bold))
@@ -164,10 +232,46 @@ public struct FichaRapidaView: View {
         }
     }
 
+    private var divisas: [String] {
+        let comunes = ["EUR", "USD", "GBP"]
+        return comunes.contains(modelo.divisa) ? comunes : comunes + [modelo.divisa]
+    }
+
+    private enum Reparto: Hashable { case mesa, parte }
+
+    private var reparto: some View {
+        let seleccion = Binding<Reparto?>(
+            get: {
+                if !modelo.pagueTodo { return .parte }
+                return modelo.comensales > 1 ? .mesa : nil
+            },
+            set: { opcion in
+                modelo.pagueTodo = opcion != .parte
+                modelo.comensales = opcion == .mesa ? max(2, modelo.comensales) : 1
+            }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Reparto (opcional)", bundle: .module)
+                .font(.rico(.footnote, peso: .bold))
+                .foregroundStyle(Color.ricoSecundario)
+            Pastillas(opciones: [
+                (Reparto.mesa, Text("Pagué todo", bundle: .module)),
+                (Reparto.parte, Text("Mi parte", bundle: .module))
+            ], seleccion: seleccion)
+            if seleccion.wrappedValue == .mesa {
+                Stepper(value: $modelo.comensales, in: 2...30) {
+                    Text("^[\(modelo.comensales) comensal](inflect: true)", bundle: .module)
+                        .font(.rico(.body, peso: .bold))
+                }
+            }
+        }
+    }
+
     private var volverias: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("¿Volverías?", bundle: .module)
                 .font(.rico(.headline, peso: .heavy))
+                .accessibilityAddTraits(.isHeader)
             Pastillas(
                 opciones: [
                     (Volveria.si, Text("Sí", bundle: .module)),
@@ -184,6 +288,7 @@ public struct FichaRapidaView: View {
             HStack {
                 Text("Platos", bundle: .module)
                     .font(.rico(.headline, peso: .heavy))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
                     modelo.anadirPlato()
@@ -221,8 +326,7 @@ public struct FichaRapidaView: View {
                                 (ValoracionPlato.bien, Text("Bien", bundle: .module)),
                                 (ValoracionPlato.noRepetiria, Text("No repetiría", bundle: .module))
                             ],
-                            seleccion: $plato.valoracion,
-                            altura: 36
+                            seleccion: $plato.valoracion
                         )
                     }
                 }
@@ -235,6 +339,7 @@ public struct FichaRapidaView: View {
             HStack {
                 Text("Fotos", bundle: .module)
                     .font(.rico(.headline, peso: .heavy))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 // Solo cuando queda una foto o ninguna: antes, el contador es ruido.
                 if let limite = modelo.limiteFotos, modelo.fotos.count >= limite - 1 {
@@ -266,16 +371,18 @@ public struct FichaRapidaView: View {
                             .strokeBorder(Color.ricoLinea, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
                             .frame(height: 100)
                             .overlay {
-                                Image(systemName: "camera")
+                                Image(systemName: "photo.badge.plus")
                                     .font(.title2)
                                     .foregroundStyle(Color.ricoSecundario)
                             }
                     }
                     .accessibilityLabel(Text("Añadir foto", bundle: .module))
+                    .disabled(importando > 0)
                 }
             }
 
-            sugerencias
+            if importando > 0 { ProgressView { Text("Preparando fotos…", bundle: .module) } }
+            sugerencias.disabled(importando > 0)
 
             if !modelo.admiteFotos {
                 Button {
@@ -294,14 +401,18 @@ public struct FichaRapidaView: View {
         let pendientes = sugeridas.filter { !modelo.contiene(fotoDelCarrete: $0.id) }
         if !pendientes.isEmpty, modelo.admiteFotos {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Fotos que hiciste aquí", bundle: .module)
+                Text("Fotos de esas horas", bundle: .module)
                     .font(.rico(.footnote, peso: .bold))
                     .foregroundStyle(Color.ricoSecundario)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(pendientes) { foto in
                             Button {
-                                Task { await anadirSugerida(foto) }
+                                importando += 1
+                                Task {
+                                    await anadirSugerida(foto)
+                                    importando -= 1
+                                }
                             } label: {
                                 miniatura(foto.miniatura)
                                     .frame(width: 84, height: 84)
@@ -325,7 +436,7 @@ public struct FichaRapidaView: View {
                     if await sugeridor.pedirPermiso() { await cargarSugeridas() }
                 }
             } label: {
-                Label { Text("Ver las fotos que hiciste aquí", bundle: .module) } icon: { Image(systemName: "photo.on.rectangle") }
+                Label { Text("Ver fotos de esas horas", bundle: .module) } icon: { Image(systemName: "photo.on.rectangle") }
                     .font(.rico(.subheadline, peso: .heavy))
             }
             .frame(minHeight: Medidas.toqueMinimo)
@@ -336,6 +447,7 @@ public struct FichaRapidaView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Notas", bundle: .module)
                 .font(.rico(.headline, peso: .heavy))
+                .accessibilityAddTraits(.isHeader)
             TextField(text: $modelo.notas, prompt: Text("¿Qué destacarías?", bundle: .module), axis: .vertical) {
                 Text("Notas", bundle: .module)
             }
@@ -348,11 +460,18 @@ public struct FichaRapidaView: View {
     }
 
     private var barraGuardar: some View {
-        Button(action: guardar) {
+        Button {
+            campoActivo = nil
+            if modelo.estaPorProbar(en: listasPorProbar) {
+                preguntarLista = true
+            } else {
+                guardar(quitarDeLista: false)
+            }
+        } label: {
             Text("Guardar visita", bundle: .module)
         }
         .buttonStyle(.ricoPrincipal)
-        .disabled(!modelo.puedeGuardar)
+        .disabled(!modelo.puedeGuardar || importando > 0)
         .padding(.horizontal, Medidas.margen)
         .padding(.vertical, 12)
         .fondoBarraInferior()
@@ -370,9 +489,9 @@ public struct FichaRapidaView: View {
 
     // MARK: Acciones
 
-    private func guardar() {
+    private func guardar(quitarDeLista: Bool) {
         do {
-            let visita = try modelo.guardar(en: contexto)
+            let visita = try modelo.guardar(en: contexto, quitarDeQuieroProbar: quitarDeLista)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             alGuardar(visita)
             cerrar()
@@ -383,16 +502,21 @@ public struct FichaRapidaView: View {
     }
 
     private func cargarSugeridas() async {
+        sugeridas = []
         guard sugeridor.permisoConcedido else { return }
+        let fecha = modelo.fecha
         let desde = modelo.fecha.addingTimeInterval(-3 * 3600)
         let hasta = modelo.fecha.addingTimeInterval(3 * 3600)
-        sugeridas = await sugeridor.fotos(desde: desde, hasta: hasta, latitud: modelo.latitud, longitud: modelo.longitud)
+        let fotos = await sugeridor.fotos(desde: desde, hasta: hasta, latitud: modelo.latitud, longitud: modelo.longitud)
+        guard !Task.isCancelled, fecha == modelo.fecha else { return }
+        sugeridas = fotos
     }
 
     private func anadirSugerida(_ foto: FotoCarrete) async {
         guard let datos = await sugeridor.datosCompletos(id: foto.id),
               let procesada = await ProcesadorFotos.procesarEnSegundoPlano(datos) else {
             Registro.fotos.notice("No se pudo cargar o procesar la foto sugerida \(foto.id, privacy: .private)")
+            errorFoto = true
             return
         }
         modelo.anadirFoto(BorradorFoto(
@@ -409,6 +533,7 @@ public struct FichaRapidaView: View {
             guard let datos = try? await elemento.loadTransferable(type: Data.self),
                   let procesada = await ProcesadorFotos.procesarEnSegundoPlano(datos) else {
                 Registro.fotos.notice("No se pudo cargar o procesar una foto del selector \(elemento.itemIdentifier ?? "sin id", privacy: .private)")
+                errorFoto = true
                 continue
             }
             modelo.anadirFoto(BorradorFoto(

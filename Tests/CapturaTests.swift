@@ -35,7 +35,7 @@ final class NotificadorFalso: Notificador {
     private(set) var avisos: [Aviso] = []
     private(set) var cancelados: [UUID] = []
 
-    func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe, retraso: TimeInterval) async {
+    func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe?, retraso: TimeInterval) async {
         avisos.append(Aviso(visitaID: visitaID, sitio: sitio))
     }
 
@@ -53,6 +53,7 @@ struct CapturaTests {
     let contexto: ModelContext
     let buscador = BuscadorCercanoFalso()
     let notificador = NotificadorFalso()
+    let historial = HistorialEstancias(preferencias: UserDefaults(suiteName: "rico.tests.\(UUID().uuidString)")!)
     let ahora = Date(timeIntervalSince1970: 1_790_000_000)
     let vigo = Coordenada(latitud: 42.2406, longitud: -8.7207)
 
@@ -68,7 +69,7 @@ struct CapturaTests {
             buscador: buscador,
             ubicacion: UbicacionFija(coordenada: ubicacion),
             notificador: notificador,
-            ahora: { momento }
+            ahora: { momento }, historial: historial
         )
     }
 
@@ -80,6 +81,8 @@ struct CapturaTests {
 
     @Test func aliasConocidoAsignaDirecto() async throws {
         let restaurante = Restaurante(nombre: "Casa Pepe")
+        restaurante.latitud = vigo.latitud
+        restaurante.longitud = vigo.longitud
         contexto.insert(restaurante)
         let alias = AliasComercio(comercioLimpio: LimpiadorComercio.limpiar("REST CASA PEPE SL"), restaurante: restaurante)
         contexto.insert(alias)
@@ -97,8 +100,8 @@ struct CapturaTests {
         #expect(borrador.origen == .pago)
         #expect(borrador.importeCentimos == 4800)
         #expect(borrador.pago?.estado == .asignado)
-        #expect(borrador.pago?.tarjeta == "Visa")
-        #expect(buscador.consultas.isEmpty)
+        #expect(borrador.pago?.tarjeta == nil)
+        #expect(borrador.pago?.comercioBruto == "casa pepe")
         #expect(notificador.avisos == [.init(visitaID: borrador.id, sitio: "Casa Pepe")])
     }
 
@@ -108,22 +111,23 @@ struct CapturaTests {
         #expect(resultado == .descartado)
         #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
         let pagos = try contexto.fetch(FetchDescriptor<PagoCapturado>())
-        #expect(pagos.map(\.estado) == [.descartado])
+        #expect(pagos.isEmpty)
         #expect(notificador.avisos.isEmpty)
     }
 
     @Test func mismoPagoDosVecesEsDuplicado() async throws {
         let primero = await procesador().procesar(comercio: "SUMUP *CAFE ALAMEDA", importe: "12,50 €")
-        let segundo = await procesador(ahora: ahora.addingTimeInterval(90)).procesar(comercio: "SUMUP *CAFE ALAMEDA", importe: "12,50")
+        let segundo = await procesador(ahora: ahora.addingTimeInterval(90)).procesar(comercio: "SUMUP *CAFE ALAMEDA", importe: "12,50 €")
 
         #expect(primero.visita != nil)
         #expect(segundo == .duplicado)
         #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 1)
-        #expect(notificador.avisos.count == 1)
+        #expect(notificador.avisos.isEmpty)
+        #expect(try contexto.fetchCount(FetchDescriptor<PagoCapturado>()) == 1)
     }
 
     @Test func sinCandidatosQuedaPendienteEnLaBandeja() async throws {
-        let resultado = await procesador().procesar(comercio: "TPV 0042 LA TRASTIENDA", importe: "35,00 €")
+        let resultado = await procesador().procesar(comercio: "RESTAURANTE 0042 LA TRASTIENDA", importe: "35,00 €")
 
         guard case .pendiente = resultado else {
             Issue.record("Esperaba pendiente y llegó \(resultado)")
@@ -135,7 +139,7 @@ struct CapturaTests {
         #expect(try AccionesBandeja.pendientes(en: contexto).map(\.id) == [borrador.id])
         // Sin ubicación no se busca en el mapa ni se adivina el sitio en el aviso.
         #expect(buscador.consultas.isEmpty)
-        #expect(notificador.avisos == [.init(visitaID: borrador.id, sitio: nil)])
+        #expect(notificador.avisos.isEmpty)
     }
 
     @Test(arguments: [
@@ -143,23 +147,22 @@ struct CapturaTests {
         ("1.234,56 €", 123_456),
         ("€12.5", 1250),
         ("48,00 EUR", 4800),
-        ("-23,40 €", 2340)
+        ("4,90 €", 490)
     ])
     func importeEnTextoEspanol(texto: String, centimos: Int) {
         #expect(ProcesadorPagos.leerImporte(texto)?.centimos == centimos)
         #expect(ProcesadorPagos.leerImporte(texto)?.divisa == "EUR")
     }
 
-    @Test func importeIlegibleNoGuardaNada() async throws {
+    @Test func sinEvidenciaNoGuardaNada() async throws {
         let resultado = await procesador().procesar(comercio: "Casa Pepe", importe: "gratis")
-        #expect(resultado == .fallido)
+        #expect(resultado == .ignorado)
         #expect(try contexto.fetchCount(FetchDescriptor<PagoCapturado>()) == 0)
     }
 
-    @Test func importePequenoSeIgnora() async throws {
+    @Test func importePequenoEsValido() async throws {
         let resultado = await procesador().procesar(comercio: "Bar Manolo", importe: "1,80 €")
-        #expect(resultado == .ignorado)
-        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
+        #expect(try visita(resultado.visita).importeCentimos == 180)
     }
 
     @Test func restauranteCercanoEnElMapaSeAsigna() async throws {
@@ -175,11 +178,11 @@ struct CapturaTests {
         }
         let borrador = try visita(resultado.visita)
         #expect(borrador.restaurante?.mapItemID == "I-GRELO")
-        #expect(borrador.pago?.latitud == vigo.latitud)
+        #expect(borrador.pago?.latitud == nil)
         #expect(buscador.consultas == ["taberna grelo"])
     }
 
-    @Test func restauranteDelDiarioCercanoSeAsignaSinBuscar() async throws {
+    @Test func restauranteDelDiarioSeCompruebaFrenteAOtrasSedes() async throws {
         let restaurante = Restaurante(nombre: "Taberna O Grelo")
         restaurante.latitud = vigo.latitud
         restaurante.longitud = vigo.longitud
@@ -193,18 +196,21 @@ struct CapturaTests {
             return
         }
         #expect(try visita(resultado.visita).restaurante === restaurante)
-        #expect(buscador.consultas.isEmpty)
+        #expect(!buscador.consultas.isEmpty)
     }
 
     @Test func elegirSitioAprendeElNombreParaLaProxima() async throws {
-        let primero = await procesador().procesar(comercio: "ZTL*LA TRASTIENDA", importe: "35,00 €")
+        let primero = await procesador().procesar(comercio: "ZTL*RESTAURANTE LA TRASTIENDA", importe: "35,00 €")
         let borrador = try visita(primero.visita)
         let lugar = LugarEncontrado(mapItemID: "I-TRAS", nombre: "La Trastienda del Cuatro", ciudad: "Vigo", latitud: vigo.latitud, longitud: vigo.longitud)
 
         let restaurante = try AccionesBandeja.asignar(borrador, lugar: lugar, en: contexto)
         #expect(borrador.pago?.estado == .asignado)
 
-        let segundo = await procesador(ahora: ahora.addingTimeInterval(86_400)).procesar(comercio: "ZTL*LA TRASTIENDA", importe: "20,00 €")
+        borrador.estado = .valorada
+        try AccionesBandeja.confirmar(borrador, en: contexto)
+        #expect(borrador.pago == nil)
+        let segundo = await procesador(ubicacion: vigo, ahora: ahora.addingTimeInterval(86_400)).procesar(comercio: "ZTL*RESTAURANTE LA TRASTIENDA", importe: "20,00 €")
         guard case .asignado = segundo else {
             Issue.record("Esperaba asignado y llegó \(segundo)")
             return
@@ -213,14 +219,14 @@ struct CapturaTests {
     }
 
     @Test func noEraUnRestauranteBorraElBorrador() async throws {
-        let resultado = await procesador().procesar(comercio: "LA TRASTIENDA", importe: "35,00 €")
+        let resultado = await procesador().procesar(comercio: "RTE LA TRASTIENDA", importe: "35,00 €")
         let borrador = try visita(resultado.visita)
 
-        try AccionesBandeja.descartar(borrador, en: contexto)
+        try AccionesBandeja.descartar(borrador, en: contexto, historial: historial)
 
         #expect(try AccionesBandeja.pendientes(en: contexto).isEmpty)
         let pagos = try contexto.fetch(FetchDescriptor<PagoCapturado>())
-        #expect(pagos.map(\.estado) == [.descartado])
+        #expect(pagos.isEmpty)
     }
 
     @Test func enlaceDeVisita() throws {
@@ -229,42 +235,67 @@ struct CapturaTests {
         #expect(EnlaceVisita.visita(de: try #require(URL(string: "rico://auth/confirmar"))) == nil)
     }
 
-    // MARK: Plan gratis
-
-    @Test func planGratisCapturaUnaVisitaAlMes() async throws {
-        let primero = procesador()
-        primero.limiteMensual = 1
-        let resultadoPrimero = await primero.procesar(comercio: "TPV LA TRASTIENDA", importe: "35,00 €")
-        #expect(resultadoPrimero.visita != nil)
-
-        let segundo = procesador(ahora: ahora.addingTimeInterval(3600))
-        segundo.limiteMensual = 1
-        let resultadoSegundo = await segundo.procesar(comercio: "TPV CASA PEPE", importe: "20,00 €")
-
-        #expect(resultadoSegundo == .limiteGratis)
-        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 1)
-        #expect(notificador.avisos.count == 1)
-    }
-
-    @Test func capturaDescartadaNoGastaElMes() async throws {
-        let primero = procesador()
-        primero.limiteMensual = 1
-        let borrador = try visita(await primero.procesar(comercio: "TPV LA TRASTIENDA", importe: "35,00 €").visita)
-        try AccionesBandeja.descartar(borrador, en: contexto)
-
-        let segundo = procesador(ahora: ahora.addingTimeInterval(3600))
-        segundo.limiteMensual = 1
-        let resultado = await segundo.procesar(comercio: "TPV CASA PEPE", importe: "20,00 €")
-
-        #expect(resultado.visita != nil)
-    }
-
-    @Test func premiumNoTieneLimite() async throws {
-        for (hora, comercio) in ["TPV LA TRASTIENDA", "TPV CASA PEPE", "TPV O GRELO"].enumerated() {
+    @Test func sinCupoDeCapturas() async throws {
+        for (hora, comercio) in ["RTE LA TRASTIENDA", "REST CASA PEPE", "TABERNA O GRELO"].enumerated() {
             let resultado = await procesador(ahora: ahora.addingTimeInterval(Double(hora) * 3600))
                 .procesar(comercio: comercio, importe: "20,00 €")
             #expect(resultado.visita != nil)
         }
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 3)
+    }
+
+    @Test(arguments: ["-23,40 €", "EUR 1,2.34", "23,40", "23,40 XYZ", "$30", "1.234 EUR", "4..99 €"])
+    func sinInventarDivisasNiConvertirAbonos(texto: String) {
+        #expect(ProcesadorPagos.leerImporte(texto) == nil)
+    }
+
+    @Test func falloImporteNoImpideProponerUnRestaurante() async throws {
+        let resultado = await procesador().procesar(comercio: "Café Alameda", importe: "20,00")
+        let borrador = try visita(resultado.visita)
+        #expect(borrador.importe == nil)
+        #expect(borrador.pago == nil)
+        #expect(notificador.avisos.isEmpty)
+    }
+
+    @Test func sinComercioNiSedeFiableNoSeGuardaLaCompra() async throws {
+        for nombre in [nil, "SUMUP", "MODA PÉREZ", "Cosa desconocida"] {
+            let resultado = await procesador().procesar(comercio: nombre, importe: "19 EUR")
+            #expect(resultado.visita == nil)
+        }
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
+        #expect(try contexto.fetchCount(FetchDescriptor<PagoCapturado>()) == 0)
+    }
+
+    @Test func dosSucursalesNoInterrumpenYSeConservanTresAlternativas() async throws {
+        for i in 1...4 {
+            buscador.lugares.append(LugarEncontrado(mapItemID: "sede-\(i)", nombre: "Taberna O Grelo",
+                direccion: "Rúa \(i)", latitud: vigo.latitud + Double(i) * 0.00001, longitud: vigo.longitud))
+        }
+        let resultado = await procesador(ubicacion: vigo).procesar(comercio: "Taberna O Grelo", importe: "19 €")
+        let borrador = try visita(resultado.visita)
+        #expect(borrador.restaurante == nil)
+        #expect(AccionesBandeja.propuestas(borrador).compactMap(\.direccion) == ["Rúa 1", "Rúa 2", "Rúa 3"])
+        #expect(notificador.avisos.isEmpty)
+    }
+
+    @Test func posicionCaducadaOInvalidaNoGuiaLaBusqueda() async {
+        var caducada = vigo
+        caducada.fecha = ahora.addingTimeInterval(-600)
+        var imprecisa = vigo
+        imprecisa.precisionMetros = 300
+        for posicion in [caducada, imprecisa, Coordenada(latitud: 170, longitud: 0)] {
+            await procesador(ubicacion: posicion).procesar(comercio: "RTE CASA PEPE", importe: nil)
+        }
+        #expect(buscador.consultas.isEmpty)
+        #expect(notificador.avisos.isEmpty)
+    }
+
+    @Test func cierraSesionDuranteBusqueda() async throws {
+        let captura = ProcesadorPagos(contexto: contexto, buscador: buscador,
+            ubicacion: UbicacionFija(coordenada: vigo), sigueActivo: { [buscador] in buscador.consultas.isEmpty })
+        let resultado = await captura.procesar(comercio: "RTE CASA PEPE", importe: "23 €")
+        #expect(resultado == .ignorado)
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
     }
 }
 
@@ -285,7 +316,7 @@ final class BuscadorPuntosFalso: BuscadorPuntosCercanos {
 final class NotificadorEstanciasFalso: Notificador {
     private(set) var preguntas: [String] = []
 
-    func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe, retraso: TimeInterval) async {}
+    func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe?, retraso: TimeInterval) async {}
     func cancelar(visitaID: UUID) {}
     func programarEstancia(visitaID: UUID, sitio: String, desde: Date, hasta: Date) async {
         preguntas.append(sitio)
@@ -367,12 +398,14 @@ struct EstanciasTests {
     }
 
     @Test func comidaYaApuntadaNoPregunta() async throws {
+        buscador.lugares = [taberna]
         let apuntada = Visita(fecha: llegada.addingTimeInterval(20 * 60), origen: .manual)
+        apuntada.restaurante = try contexto.restaurante(para: taberna)
         contexto.insert(apuntada)
         try contexto.save()
 
         #expect(await procesador.procesar(estancia(minutos: 90)) == nil)
-        #expect(buscador.busquedas == 0)
+        #expect(notificador.preguntas.isEmpty)
     }
 
     @Test func fueraDeHoraNoBuscaNada() async {
@@ -400,12 +433,63 @@ struct EstanciasTests {
         let id = try #require(await procesador.procesar(estancia(minutos: 75)))
         let visita = try #require(try contexto.fetch(FetchDescriptor<Visita>(predicate: #Predicate { $0.id == id })).first)
 
-        try AccionesBandeja.descartar(visita, en: contexto, historial: historial)
+        try AccionesBandeja.descartar(visita, en: contexto, silenciar: true, historial: historial)
         #expect(historial.silenciados == ["I-GRELO"])
 
         // Al día siguiente, otra comida en el mismo sitio: ya no se pregunta.
         let manana = llegada.addingTimeInterval(24 * 3600)
         #expect(await procesador.procesar(estancia(minutos: 75, desde: manana)) == nil)
         #expect(notificador.preguntas == ["Taberna O Grelo"])
+    }
+
+    private func recibirPago() async -> ResultadoCaptura {
+        let fecha = llegada.addingTimeInterval(70 * 60)
+        return await ProcesadorPagos(contexto: contexto, notificador: notificador, ahora: { fecha }, historial: historial)
+            .procesar(comercio: "Taberna O Grelo", importe: "40 €")
+    }
+
+    @Test(arguments: [true, false])
+    func dosSenalesUnaVisita(unPagoPrimero: Bool) async throws {
+        buscador.lugares = [taberna]
+        let primero: UUID?
+        let segundo: UUID?
+        if unPagoPrimero {
+            primero = await recibirPago().visita
+            segundo = await procesador.procesar(estancia(minutos: 75))
+        } else {
+            primero = await procesador.procesar(estancia(minutos: 75))
+            segundo = await recibirPago().visita
+        }
+        #expect(primero != nil && primero == segundo)
+        let visitas = try contexto.fetch(FetchDescriptor<Visita>())
+        #expect(visitas.count == 1)
+        #expect(visitas.first?.restaurante?.nombre == taberna.nombre)
+        #expect(visitas.first?.importeCentimos == 4000)
+        #expect(notificador.preguntas == [taberna.nombre])
+    }
+
+    @Test func hoyNoImpideLaSegundaSenalPeroNoSilenciaElSitio() async throws {
+        buscador.lugares = [taberna]
+        _ = await procesador.procesar(estancia(minutos: 75))
+        let visita = try #require(try contexto.fetch(FetchDescriptor<Visita>()).first)
+        try AccionesBandeja.descartar(visita, en: contexto, historial: historial)
+        #expect(historial.silenciados.isEmpty)
+        #expect(await recibirPago() == .ignorado)
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
+        let manana = llegada.addingTimeInterval(86400)
+        #expect(await procesador.procesar(estancia(minutos: 75, desde: manana)) != nil)
+    }
+
+    @Test func losPerfilesNoCompartenHistorial() {
+        let preferencias = UserDefaults(suiteName: "rico.tests.\(UUID().uuidString)")!
+        let a = HistorialEstancias(preferencias: preferencias, perfil: "a")
+        let b = HistorialEstancias(preferencias: preferencias, perfil: "b")
+        a.silenciar("I-GRELO")
+        a.anotarNoche(LugarDormido(latitud: vigo.latitud, longitud: vigo.longitud, fecha: llegada))
+        #expect(b.silenciados.isEmpty)
+        #expect(b.noches(ahora: llegada).isEmpty)
+        a.borrar()
+        #expect(a.silenciados.isEmpty)
+        #expect(a.noches(ahora: llegada).isEmpty)
     }
 }

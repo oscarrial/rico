@@ -9,7 +9,7 @@ import RicoCore
 public struct FichaRestauranteView: View {
     let restaurante: Restaurante
 
-    @State private var visitaEditada: Visita?
+    @Environment(\.dynamicTypeSize) private var tamano
     @State private var nuevaVisita = false
     @State private var guardandoEnLista = false
 
@@ -21,11 +21,6 @@ public struct FichaRestauranteView: View {
         let resumen = ResumenRestaurante(restaurante: restaurante)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ImagenVisita(miniatura: resumen.fotoPortada, semilla: restaurante.id.semilla)
-                    .frame(height: 210)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(restaurante.nombre)
@@ -38,10 +33,14 @@ public struct FichaRestauranteView: View {
                         }
                     }
 
-                    cifras(resumen)
-
-                    if let latitud = restaurante.latitud, let longitud = restaurante.longitud {
-                        mapaCabecera(latitud: latitud, longitud: longitud)
+                    if let ultima = resumen.visitas.first {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TituloSeccion(Text("La última vez", bundle: .module))
+                            enlace(ultima) {
+                                TarjetaVisitaView(visita: ultima, busqueda: "")
+                            }
+                        }
+                        cifras(resumen)
                     }
 
                     if !resumen.platos.isEmpty {
@@ -57,23 +56,22 @@ public struct FichaRestauranteView: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        TituloSeccion(Text("Tus visitas", bundle: .module))
-                        ForEach(resumen.visitas) { visita in
-                            Button {
-                                visitaEditada = visita
-                            } label: {
-                                filaVisita(visita)
+                    if resumen.visitas.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TituloSeccion(Text("Visitas anteriores", bundle: .module))
+                            ForEach(resumen.visitas.dropFirst()) { visita in
+                                enlace(visita) { filaVisita(visita) }
                             }
-                            .buttonStyle(.plain)
                         }
+                    }
+                    if let latitud = restaurante.latitud, let longitud = restaurante.longitud {
+                        mapaCabecera(latitud: latitud, longitud: longitud)
                     }
                 }
                 .padding(.horizontal, Medidas.margen)
             }
             .padding(.bottom, 24)
         }
-        .ignoresSafeArea(edges: .top)
         .background(Color.ricoFondo)
         .safeAreaInset(edge: .bottom) {
             Button {
@@ -100,11 +98,6 @@ public struct FichaRestauranteView: View {
         .sheet(isPresented: $guardandoEnLista) {
             SelectorListasView(restaurante: restaurante)
         }
-        .sheet(item: $visitaEditada) { visita in
-            NavigationStack {
-                FichaRapidaView(modelo: FichaRapidaModelo(visita: visita))
-            }
-        }
         .sheet(isPresented: $nuevaVisita) {
             NavigationStack {
                 FichaRapidaView(modelo: FichaRapidaModelo(restaurante: restaurante))
@@ -113,6 +106,17 @@ public struct FichaRestauranteView: View {
     }
 
     // MARK: Vistas
+
+    private func enlace<Contenido: View>(_ visita: Visita, @ViewBuilder etiqueta: () -> Contenido) -> some View {
+        let id = visita.id
+        return NavigationLink {
+            LecturaVisitaView(visitaID: id)
+        } label: {
+            etiqueta()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("Leer la visita", bundle: .module))
+    }
 
     /// Mapa del sitio con el pin y un botón para abrir la ruta en Apple Maps.
     private func mapaCabecera(latitud: Double, longitud: Double) -> some View {
@@ -148,13 +152,17 @@ public struct FichaRestauranteView: View {
     }
 
     private func cifras(_ resumen: ResumenRestaurante) -> some View {
-        HStack(spacing: 8) {
+        let disposicion = tamano.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return disposicion {
             cifra(
                 valor: Text(verbatim: "\(resumen.visitas.count)"),
                 etiqueta: resumen.visitas.count == 1 ? Text("visita", bundle: .module) : Text("visitas", bundle: .module)
             )
             cifra(valor: Text(verbatim: resumen.notaMedia.map(NotaTexto.texto) ?? "–"), etiqueta: Text("nota media", bundle: .module))
-            cifra(valor: Text(verbatim: resumen.gastoMedioPorPersona?.textoMoneda ?? "–"), etiqueta: Text("por persona", bundle: .module))
+            if let importe = resumen.gastoMedioPorPersona {
+                cifra(valor: Text(verbatim: importe.textoMoneda), etiqueta: Text("por persona", bundle: .module))
+            }
         }
     }
 
@@ -198,11 +206,9 @@ public struct FichaRestauranteView: View {
             Text(FormatoFecha.corta(visita.fecha))
                 .font(.rico(.subheadline, peso: .bold))
             Spacer()
-            if let estrellas = visita.estrellas {
-                EstrellasView(nota: estrellas, tamano: 12)
-            }
-            if let porPersona = visita.importePorPersona {
-                Text(porPersona.textoMoneda)
+            if let estrellas = visita.estrellas { NotaCompacta(nota: estrellas) }
+            if let importe = visita.importe {
+                Text(importe.textoMoneda)
                     .font(.rico(.subheadline, peso: .semibold))
                     .foregroundStyle(Color.ricoSecundario)
             }
@@ -214,7 +220,6 @@ public struct FichaRestauranteView: View {
         .frame(minHeight: Medidas.toqueMinimo)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text("Editar la visita", bundle: .module))
     }
 }
 

@@ -136,7 +136,7 @@ struct FormularioRestauranteView: View {
                     Text("Quitar la ubicación", bundle: .module)
                         .font(.rico(.footnote, peso: .heavy))
                         .foregroundStyle(Color.ricoTomateTexto)
-                        .frame(minHeight: 32)
+                        .frame(minHeight: Medidas.toqueMinimo)
                 }
                 .buttonStyle(.plain)
             }

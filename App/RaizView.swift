@@ -50,7 +50,7 @@ struct RaizView: View {
                 NavigationLink {
                     GuiaAtajoView()
                 } label: {
-                    Label { Text("Pagos con Apple Pay") } icon: { Image(systemName: "creditcard") }
+                    Label { Text("Avisos de visitas") } icon: { Image(systemName: "creditcard") }
                 }
             }
         }
@@ -66,11 +66,17 @@ struct RaizView: View {
         .onChange(of: cuenta.sesion?.premiumConcedido ?? false, initial: true) { _, concedido in
             premium.conceder(concedido)
         }
-        .fullScreenCover(isPresented: Binding(get: { !bienvenidaVista }, set: { bienvenidaVista = !$0 })) {
+        .fullScreenCover(isPresented: Binding(get: { !bienvenidaVista && !AperturaVisita.compartida.nueva && AperturaVisita.compartida.pendiente == nil }, set: { bienvenidaVista = !$0 })) {
             BienvenidaView { bienvenidaVista = true }
         }
         // Al tocar un aviso «¿Qué tal en…?» o un enlace rico://visita/<uuid>.
         .abrirVisitaDesdeAviso()
+        .sheet(isPresented: Binding(
+            get: { AperturaVisita.compartida.nueva },
+            set: { AperturaVisita.compartida.nueva = $0 }
+        )) {
+            AltaManualView()
+        }
         #if DEBUG
         .modifier(PantallaCapturaModifier(
             pantalla: pantallaCaptura,

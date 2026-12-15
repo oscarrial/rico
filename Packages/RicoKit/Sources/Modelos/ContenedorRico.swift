@@ -82,6 +82,7 @@ public extension ModelContext {
         let nombre = lugar.nombre
         let porNombre = FetchDescriptor<Restaurante>(predicate: #Predicate { $0.nombre == nombre })
         if let existente = try fetch(porNombre).first(where: { r in
+            if let conocido = r.mapItemID, let nuevo = lugar.mapItemID, conocido != nuevo { return false }
             guard let lat = r.latitud, let lon = r.longitud else { return false }
             return DistanciaGeo.metros(lat, lon, lugar.latitud, lugar.longitud) < 50
         }) {

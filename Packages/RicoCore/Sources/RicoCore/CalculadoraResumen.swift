@@ -72,6 +72,9 @@ public struct VisitaResumible: Sendable, Hashable, Identifiable {
 /// Cifras de un mes.
 public struct CifrasMes: Sendable, Equatable {
     public var visitas: Int
+    public var conImporte: Int
+    public var totalesPorDivisa: [Importe]
+    public var conReparto: Int
     /// Suma de lo pagado en la moneda principal del mes; `nil` si ninguna visita tiene importe.
     public var gasto: Importe?
     public var gastoMedioPorPersona: Importe?
@@ -83,6 +86,9 @@ public struct CifrasMes: Sendable, Equatable {
 
     public init(
         visitas: Int = 0,
+        conImporte: Int = 0,
+        totalesPorDivisa: [Importe] = [],
+        conReparto: Int = 0,
         gasto: Importe? = nil,
         gastoMedioPorPersona: Importe? = nil,
         notaMedia: Double? = nil,
@@ -90,6 +96,9 @@ public struct CifrasMes: Sendable, Equatable {
         sitiosRepetidos: Int = 0
     ) {
         self.visitas = visitas
+        self.conImporte = conImporte
+        self.totalesPorDivisa = totalesPorDivisa
+        self.conReparto = conReparto
         self.gasto = gasto
         self.gastoMedioPorPersona = gastoMedioPorPersona
         self.notaMedia = notaMedia
@@ -183,6 +192,8 @@ public struct CiudadVisitada: Sendable, Equatable, Identifiable {
 
 /// «Tu año en Rico»: los 12 meses que acaban en el mes elegido.
 public struct ResumenAnual: Sendable, Equatable {
+    public var conImporte: Int
+    public var totalesPorDivisa: [Importe]
     /// 12 meses, del más antiguo al más reciente.
     public var meses: [GastoMensual]
     /// Hasta 5 tipos de cocina, de más a menos gasto.
@@ -315,12 +326,15 @@ public enum CalculadoraResumen {
     /// Cifras de un grupo de visitas valoradas. `previas` son las de antes, para saber qué sitios repites.
     static func cifras(_ visitas: [VisitaResumible], previas: [VisitaResumible]) -> CifrasMes {
         let importes = visitas.compactMap(\.importe)
-        let gasto = monedaPrincipalDe(importes).map { suma(importes, divisa: $0) }
+        let totales = totalesPorDivisa(importes)
+        let gasto = totales.first
 
         let porPersona = visitas.compactMap(\.importePorPersona)
         var gastoMedio: Importe?
-        if let divisa = monedaPrincipalDe(porPersona) {
+        var conReparto = 0
+        if let divisa = gasto?.divisa, porPersona.contains(where: { $0.divisa == divisa }) {
             let enMoneda = porPersona.filter { $0.divisa == divisa }.map(\.centimos)
+            conReparto = enMoneda.count
             let media = (Double(enMoneda.reduce(0, +)) / Double(enMoneda.count)).rounded()
             gastoMedio = Importe(centimos: Int(media), divisa: divisa)
         }
@@ -334,6 +348,9 @@ public enum CalculadoraResumen {
 
         return CifrasMes(
             visitas: visitas.count,
+            conImporte: importes.count,
+            totalesPorDivisa: totales,
+            conReparto: conReparto,
             gasto: gasto,
             gastoMedioPorPersona: gastoMedio,
             notaMedia: notaMedia,
@@ -406,7 +423,9 @@ public enum CalculadoraResumen {
         let inicio = self.mes(ultimo, desplazado: -11, calendario: calendario)
         let fin = self.mes(ultimo, desplazado: 1, calendario: calendario)
         let delAno = visitas.filter { $0.valorada && $0.fecha >= inicio && $0.fecha < fin }
-        let divisa = monedaPrincipalDe(delAno.compactMap(\.importe)) ?? "EUR"
+        let importes = delAno.compactMap(\.importe)
+        let totales = totalesPorDivisa(importes)
+        let divisa = totales.first?.divisa ?? "EUR"
 
         let meses = (0..<12).map { indice -> GastoMensual in
             let desde = self.mes(inicio, desplazado: indice, calendario: calendario)
@@ -418,10 +437,10 @@ public enum CalculadoraResumen {
         var cocinas: [String: (nombre: String, centimos: Int, visitas: Int)] = [:]
         var ciudades: [String: (nombre: String, visitas: Int)] = [:]
         for visita in delAno {
-            if let cocina = limpio(visita.cocina) {
+            if let cocina = limpio(visita.cocina), let importe = visita.importe, importe.divisa == divisa {
                 var grupo = cocinas[cocina.lowercased()] ?? (nombre: cocina, centimos: 0, visitas: 0)
                 grupo.visitas += 1
-                if let importe = visita.importe, importe.divisa == divisa { grupo.centimos += importe.centimos }
+                grupo.centimos += importe.centimos
                 cocinas[cocina.lowercased()] = grupo
             }
             if let ciudad = limpio(visita.ciudad) {
@@ -449,16 +468,26 @@ public enum CalculadoraResumen {
             .map { CiudadVisitada(nombre: $0.nombre, visitas: $0.visitas) }
 
         return ResumenAnual(
+            conImporte: importes.count,
+            totalesPorDivisa: totales,
             meses: meses,
             porCocina: porCocina,
             ciudades: topCiudades,
             divisa: divisa,
             visitas: delAno.count,
-            gasto: suma(delAno.compactMap(\.importe), divisa: divisa)
+            gasto: totales.first ?? Importe(centimos: 0, divisa: divisa)
         )
     }
 
     // MARK: Ayudas
+
+    /// Total de cada moneda sin conversiones. La principal va primero y alimenta los gráficos.
+    private static func totalesPorDivisa(_ importes: [Importe]) -> [Importe] {
+        guard let principal = monedaPrincipalDe(importes) else { return [] }
+        let grupos = Dictionary(grouping: importes, by: \.divisa)
+        let monedas = [principal] + grupos.keys.filter { $0 != principal }.sorted()
+        return monedas.map { suma(grupos[$0] ?? [], divisa: $0) }
+    }
 
     private static func monedaPrincipalDe(_ importes: [Importe]) -> String? {
         Importe.monedaPrincipal(importes.map(\.divisa))

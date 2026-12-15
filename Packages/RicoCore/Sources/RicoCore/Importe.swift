@@ -39,9 +39,11 @@ public struct Importe: Hashable, Sendable, Codable, Comparable {
 
     public var decimal: Decimal { Decimal(centimos) / 100 }
 
-    /// Precio por persona: si pagaste todo se divide entre los comensales; si pagaste tu parte, es tu parte.
-    public func porPersona(comensales: Int, pagueTodo: Bool) -> Importe {
-        guard pagueTodo, comensales > 1 else { return self }
+    /// Una cuenta completa sin más comensales es el valor inicial del diario.
+    /// Solo calculamos el precio por persona si se conoce el reparto.
+    public func porPersona(comensales: Int, pagueTodo: Bool) -> Importe? {
+        guard pagueTodo else { return self }
+        guard comensales > 1 else { return nil }
         let dividido = (Double(centimos) / Double(comensales)).rounded()
         return Importe(centimos: Int(dividido), divisa: divisa)
     }

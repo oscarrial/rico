@@ -222,3 +222,15 @@ La app se compila con el SDK de iOS 26 y **no** se desactiva el diseño nuevo (n
 
 - Un color, tamaño o componente nuevo se añade primero aquí y en `DesignSystem`; después se usa.
 - Si una pantalla del lienzo y este documento no coinciden, manda este documento: se corrige el lienzo.
+
+## 12. Recorrido de la beta de captura
+
+Estas pautas sustituyen los patrones anteriores en caso de discrepancia.
+
+- La promesa de entrada es «Acuérdate de qué pedir la próxima vez». Una muestra local y desechable deja probar las estrellas sin crear cuenta ni conceder permisos.
+- En Diario, «Avisos de visitas» da acceso a los permisos, al estado de la captura y a la guía de Atajos. Es opcional y se puede ocultar. La misma entrada está en Cuenta.
+- Las notificaciones son discretas. Sin comercio, horarios, importes ni promociones. La ficha muestra el lugar editable, la fecha, estrellas y el importe disponible. El resto de los detalles se despliega a petición. «Esta vez no» descarta una sugerencia. Silenciar un sitio requiere otra decisión.
+- Estrellas vacías delineadas con contraste suficiente, relleno miel con contorno y nota escrita. El área interactiva de las opciones de plato es de 44 pt como mínimo.
+- Sin foto, las visitas se presentan como filas compactas con el plato o la nota coincidente. En el restaurante se prioriza lo que pediste antes del mapa. Cada visita cuenta con una vista de lectura.
+- El mapa admite una lista accesible y distingue agrupaciones de notas. Las listas vacías ofrecen añadir un sitio. El resumen aclara importes registrados y divisas, sin asumir un reparto.
+- La captura es gratuita durante la beta. Premium presenta únicamente ventajas disponibles y distingue la prueba gratuita de la suscripción directa.

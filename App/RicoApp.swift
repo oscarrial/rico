@@ -32,9 +32,7 @@ struct RicoApp: App {
         _contenedor = State(initialValue: Self.abrirContenedor(usuario: nil))
 
         // Sin Config/Secretos.xcconfig la app funciona solo en local, sin cuenta.
-        let servicio = ConfiguracionSupabase.desdeInfoPlist().map {
-            ServicioCuentaSupabase(cliente: ClienteRico.crear($0))
-        }
+        let servicio = AlmacenApp.servicio
         _cuenta = State(initialValue: EstadoCuenta(servicio: servicio))
         servicioSincronizacion = servicio.map { ServicioSincronizacionSupabase(cliente: $0.cliente) }
 
@@ -45,9 +43,10 @@ struct RicoApp: App {
         // «¿Has comido en…?» por ubicación: iOS puede abrir la app en segundo plano para
         // entregar una visita, así que el detector tiene que estar listo desde el arranque.
         DetectorEstancias.compartido.contexto = {
-            AlmacenApp.contenedor(usuario: AlmacenApp.usuarioGuardado).mainContext
+            guard let perfil = AlmacenApp.perfilCaptura else { return nil }
+            return AlmacenApp.contenedor(usuario: UUID(uuidString: perfil)).mainContext
         }
-        DetectorEstancias.compartido.arrancarSiProcede()
+        AlmacenApp.cambiarPerfil(AlmacenApp.perfilCaptura)
     }
 
     /// Abre la base local de esa cuenta (o la del modo sin cuenta si `usuario` es `nil`).
@@ -86,12 +85,16 @@ struct RicoApp: App {
                     if AperturaVisita.compartida.abrir(url) { return }
                     Task { await cuenta.abrirEnlace(url) }
                 }
-                // La acción de Atajos guarda los pagos en la base de la última cuenta abierta.
+                // La captura solo puede escribir en el perfil activo.
                 .onChange(of: cuenta.fase, initial: true) { _, fase in
+                    #if DEBUG
+                    if ModoCaptura.actual != nil { return }
+                    #endif
                     switch fase {
-                    case .conSesion(let sesion): AlmacenApp.usuarioGuardado = sesion.id
-                    case .soloLocal: AlmacenApp.usuarioGuardado = nil
-                    case .cargando, .sinSesion: break
+                    case .conSesion: AlmacenApp.cambiarPerfil(AlmacenApp.perfilCaptura)
+                    case .soloLocal: AlmacenApp.cambiarPerfil("local")
+                    case .sinSesion: AlmacenApp.cambiarPerfil(nil)
+                    case .cargando: break
                     }
                 }
                 .onChange(of: usuarioActivo, initial: true) { _, nuevo in
@@ -106,6 +109,7 @@ struct RicoApp: App {
                     cuenta.completarBorradoLocalPendiente(de: nuevo) {
                         try ContenedorRico.borrarTodo(en: abierto.mainContext)
                     }
+                    AlmacenApp.cambiarPerfil(AlmacenApp.perfilCaptura)
                     actualizarSincronizador(usuarioDelContenedor: nuevo, contenedor: abierto)
                 }
                 .onChange(of: cuenta.sesion?.id) {

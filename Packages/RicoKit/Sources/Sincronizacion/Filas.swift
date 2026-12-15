@@ -14,7 +14,7 @@ public enum TablaRemota: String, CaseIterable, Sendable {
     case aliasComercio = "alias_comercio"
 
     /// Orden en que se suben los cambios para no romper claves externas.
-    public static let ordenSubida: [TablaRemota] = allCases
+    public static let ordenSubida: [TablaRemota] = allCases.filter { $0 != .pagosCapturados && $0 != .aliasComercio }
 
     /// Columnas de la clave primaria.
     public var columnasClave: [String] {

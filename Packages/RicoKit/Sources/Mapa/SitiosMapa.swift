@@ -109,6 +109,13 @@ public struct ZonaMapa: Equatable, Sendable {
         self.longitudDelta = longitudDelta
     }
 
+    /// La lista de la zona desagrupa los pines y respeta el cruce del meridiano de 180°.
+    public func contiene(latitud: Double, longitud: Double) -> Bool {
+        let distancia = abs(longitud - self.longitud).truncatingRemainder(dividingBy: 360)
+        return abs(latitud - self.latitud) <= latitudDelta / 2
+            && min(distancia, 360 - distancia) <= longitudDelta / 2
+    }
+
     /// La zona que encuadra todos los puntos con un margen alrededor; `nil` si no hay puntos.
     public static func encuadrando(
         _ puntos: [(latitud: Double, longitud: Double)],

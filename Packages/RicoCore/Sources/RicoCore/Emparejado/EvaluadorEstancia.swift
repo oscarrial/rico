@@ -149,7 +149,9 @@ public struct EvaluadorEstancia: Sendable {
         guard estancia.salida != .distantFuture else { return .ignorar(.enCurso) }
         guard estancia.duracion >= duracionMinima else { return .ignorar(.corta) }
         guard estancia.duracion <= duracionMaxima else { return .ignorar(.larga) }
-        guard estancia.precisionMetros <= precisionMaxima else { return .ignorar(.imprecisa) }
+        guard (0...precisionMaxima).contains(estancia.precisionMetros),
+              (-90...90).contains(estancia.latitud), (-180...180).contains(estancia.longitud)
+        else { return .ignorar(.imprecisa) }
         guard solapeConComidas(estancia) >= solapeMinimo else { return .ignorar(.fueraDeHora) }
 
         let dondeDuerme = noches.contains {
@@ -161,20 +163,26 @@ public struct EvaluadorEstancia: Sendable {
         let hasta = estancia.salida.addingTimeInterval(margenRegistrada)
         if registradas.contains(where: { $0 >= desde && $0 <= hasta }) { return .ignorar(.yaRegistrada) }
 
-        // La imprecisión ensancha un poco el radio, sin pasar del doble.
-        let radio = radioMetros + min(estancia.precisionMetros, radioMetros)
-        let cercanos = candidatos
-            .filter { !silenciados.contains($0.id) }
-            .filter { FiltroSitios.esValido(nombre: $0.nombre, categoria: $0.categoria, permitidas: FiltroSitios.restauracion) }
-            .map { ($0, DistanciaGeo.metros(estancia.latitud, estancia.longitud, $0.latitud, $0.longitud)) }
-            .filter { $0.1 <= radio }
-            .sorted { $0.1 < $1.1 }
-
+        let cercanos = cercanos(estancia, candidatos: candidatos, silenciados: silenciados)
         guard let mejor = cercanos.first else { return .ignorar(.sinCandidatos) }
-        if cercanos.count > 1, mejor.1 > distanciaSegura, cercanos[1].1 - mejor.1 < margenAmbiguo {
+        if cercanos.count > 1, cercanos[1].1 - mejor.1 < max(margenAmbiguo, min(distanciaSegura, estancia.precisionMetros)) {
             return .ignorar(.ambigua)
         }
         return .preguntar(candidatoID: mejor.0.id, distanciaMetros: mejor.1)
+    }
+
+    /// La bandeja debe usar los mismos filtros y el mismo orden que la decisión.
+    public func cercanos(_ estancia: Estancia, candidatos: [CandidatoEstancia],
+                         silenciados: Set<String>) -> [(CandidatoEstancia, Double)] {
+        let radio = radioMetros + min(estancia.precisionMetros, radioMetros)
+        var lista: [(CandidatoEstancia, Double)] = []
+        for sitio in candidatos where !silenciados.contains(sitio.id) {
+            guard FiltroSitios.esValido(nombre: sitio.nombre, categoria: sitio.categoria,
+                                        permitidas: FiltroSitios.restauracion) else { continue }
+            let metros = DistanciaGeo.metros(estancia.latitud, estancia.longitud, sitio.latitud, sitio.longitud)
+            if metros <= radio { lista.append((sitio, metros)) }
+        }
+        return lista.sorted { a, b in a.1 == b.1 ? a.0.id < b.0.id : a.1 < b.1 }
     }
 
     /// Cuánto coincide la estancia con las franjas de comida y cena, sumando todos los días que toca.

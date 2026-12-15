@@ -53,8 +53,6 @@ public enum EstadoPago: String, Codable, Sendable, CaseIterable {
 public enum LimitesGratis {
     public static let fotosPorVisita = 3
     public static let listasPropias = 3
-    /// Visitas creadas solas por pagos con Apple Pay cada mes. Con Premium, sin límite.
-    public static let capturasAlMes = 1
 }
 
 /// Restaurante escrito a mano, sin pasar por el buscador de mapas. Las coordenadas son
@@ -82,7 +80,7 @@ public struct RestauranteManual: Sendable, Hashable {
 }
 
 /// Un lugar devuelto por el buscador de mapas, independiente de MapKit.
-public struct LugarEncontrado: Sendable, Hashable, Identifiable {
+public struct LugarEncontrado: Sendable, Hashable, Identifiable, Codable {
     public var mapItemID: String?
     public var nombre: String
     public var direccion: String?

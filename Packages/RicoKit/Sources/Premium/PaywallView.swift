@@ -63,7 +63,9 @@ public struct PaywallView: View {
             if seleccion == nil { seleccion = premium.anual?.id ?? premium.mensual?.id }
         }
         .onChange(of: premium.productos) { _, productos in
-            if seleccion == nil { seleccion = (productos.first { $0.periodo == .anual } ?? productos.first)?.id }
+            if !productos.contains(where: { $0.id == seleccion }) {
+                seleccion = (productos.first { $0.periodo == .anual } ?? productos.first)?.id
+            }
         }
     }
 
@@ -79,7 +81,7 @@ public struct PaywallView: View {
                 .foregroundStyle(Color.ricoTinta)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text("Tu diario, sin límites.", bundle: .module)
+            Text("Más fotos, más listas y tu año en cifras.", bundle: .module)
                 .font(.rico(.body, peso: .semibold))
                 .foregroundStyle(Color.ricoSecundario)
                 .multilineTextAlignment(.center)
@@ -94,8 +96,6 @@ public struct PaywallView: View {
                 ventaja("photo.on.rectangle", Text("Más de \(LimitesGratis.fotosPorVisita) fotos en cada visita", bundle: .module))
                 ventaja("bookmark", Text("Más de \(LimitesGratis.listasPropias) listas propias", bundle: .module))
                 ventaja("chart.bar", Text("Las estadísticas de tu año", bundle: .module))
-                ventaja("creditcard", Text("Todos tus pagos con Apple Pay, no solo uno al mes", bundle: .module))
-                ventaja("square.and.arrow.up", Text("Exportar tu diario", bundle: .module))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -226,7 +226,7 @@ public struct PaywallView: View {
             .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo)
             .background(Color.ricoVerdeSuave, in: RoundedRectangle(cornerRadius: Medidas.radioControl))
 
-            Text("Fotos sin límite, todas tus listas, las estadísticas de tu año y tu diario para exportar. Gracias por apoyar Rico.", bundle: .module)
+            Text("Ya puedes añadir más fotos y listas y consultar las estadísticas de tu año.", bundle: .module)
                 .font(.rico(.body, peso: .semibold))
                 .foregroundStyle(Color.ricoSecundario)
                 .multilineTextAlignment(.center)
@@ -295,17 +295,25 @@ public struct PaywallView: View {
                     if premium.comprando {
                         ProgressView().tint(Color.ricoSobreTomate)
                     } else {
-                        Text("Probar Premium", bundle: .module)
+                        etiquetaCompra
                     }
                 }
                 .disabled(productoElegido == nil || premium.comprando || premium.restaurando)
-                .accessibilityLabel(premium.comprando ? Text("Comprando", bundle: .module) : Text("Probar Premium", bundle: .module))
+                .accessibilityLabel(premium.comprando ? Text("Comprando", bundle: .module) : etiquetaCompra)
             }
         }
         .buttonStyle(.ricoPrincipal)
         .padding(.horizontal, Medidas.margen)
         .padding(.vertical, 12)
         .fondoBarraInferior()
+    }
+
+    private var etiquetaCompra: Text {
+        guard let producto = productoElegido else { return Text("Elige un plan", bundle: .module) }
+        if let dias = producto.diasPrueba {
+            return Text("Probar \(dias) días gratis", bundle: .module)
+        }
+        return Text("Suscribirme", bundle: .module)
     }
 
     private var productoElegido: ProductoPremium? {
@@ -328,7 +336,7 @@ public struct PaywallView: View {
                 break
             }
         } catch {
-            self.error = String(localized: "No se pudo completar la compra. No se te ha cobrado nada; prueba de nuevo en un rato.", bundle: .module)
+            self.error = String(localized: "No hemos podido verificar la compra. Comprueba tus suscripciones o restaura las compras.", bundle: .module)
         }
     }
 

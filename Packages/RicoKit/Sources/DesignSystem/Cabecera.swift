@@ -24,8 +24,7 @@ public struct CabeceraRaiz<Acciones: View, Debajo: View>: View {
                 titulo
                     .font(.rico(.largeTitle, peso: .black))
                     .foregroundStyle(Color.ricoTinta)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 HStack(spacing: 10) { acciones }
@@ -115,7 +114,8 @@ public struct CampoBusqueda: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Color.ricoSecundario)
-                        .frame(width: 32, height: 32)
+                        .frame(width: Medidas.toqueMinimo, height: Medidas.toqueMinimo)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Borrar búsqueda", bundle: .module))

@@ -80,8 +80,17 @@ public final class MotorSincronizacion {
             }
         }
 
+        // Las tablas retiradas y los candidatos que siguen presentes en el dispositivo
+        // dejan de participar en la sincronización. No propagar su exclusión como un borrado.
+        let localesPrivados = try clavesPrivadas()
         // Registros sin fila local: borrados (también en cascada) desde la última vez.
         for registro in registros.values {
+            if registro.tabla == TablaRemota.pagosCapturados.rawValue
+                || registro.tabla == TablaRemota.aliasComercio.rawValue
+                || localesPrivados.contains(Self.llave(registro.tabla, registro.clave)) {
+                contexto.delete(registro)
+                continue
+            }
             if registro.huella == nil {
                 contexto.delete(registro)
             } else if registro.borradoEnLocal == nil {
@@ -92,7 +101,28 @@ public final class MotorSincronizacion {
         try guardar()
     }
 
-    /// Todas las filas locales tal como se subirían, por tabla y clave.
+    private func clavesPrivadas() throws -> Set<String> {
+        var resultado: Set<String> = []
+        func excluir(_ tabla: TablaRemota, _ id: UUID) {
+            resultado.insert(Self.llave(tabla.rawValue, ClaveFila(id).texto))
+        }
+        for visita in try contexto.fetch(FetchDescriptor<Visita>()) where visita.estado != .valorada {
+            excluir(.visitas, visita.id)
+            for plato in visita.platos ?? [] { excluir(.platos, plato.id) }
+            for foto in visita.fotos ?? [] { excluir(.fotos, foto.id) }
+        }
+        for sitio in try contexto.fetch(FetchDescriptor<Restaurante>()) where !compartible(sitio) {
+            excluir(.restaurantes, sitio.id)
+        }
+        return resultado
+    }
+
+    private func compartible(_ restaurante: Restaurante) -> Bool {
+        (restaurante.listas ?? []).isEmpty == false
+            || (restaurante.visitas ?? []).contains { $0.estado == .valorada }
+    }
+
+    /// Solo contenido elegido por el usuario. Las señales, alias y propuestas son locales.
     func instantanea() throws -> Instantanea {
         var filas: Instantanea = [:]
         let usuario = usuario
@@ -100,19 +130,17 @@ public final class MotorSincronizacion {
             guard let fila else { return }
             filas[F.tabla, default: [:]][fila.clave.texto] = fila
         }
-        for m in try contexto.fetch(FetchDescriptor<Restaurante>()) { meter(RestauranteRemoto(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<PagoCapturado>()) { meter(PagoRemoto(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Restaurante>()) where compartible(m) { meter(RestauranteRemoto(m, usuario: usuario)) }
         let listas = try contexto.fetch(FetchDescriptor<Lista>())
         for m in listas { meter(ListaRemota(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Visita>()) { meter(VisitaRemota(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Plato>()) { meter(PlatoRemoto(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Foto>()) { meter(FotoRemota(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Visita>()) where m.estado == .valorada { meter(VisitaRemota(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Plato>()) where m.visita?.estado == .valorada { meter(PlatoRemoto(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Foto>()) where m.visita?.estado == .valorada { meter(FotoRemota(m, usuario: usuario)) }
         for lista in listas {
             for restaurante in lista.restaurantes ?? [] {
                 meter(ListaRestauranteRemota(lista: lista, restaurante: restaurante, usuario: usuario))
             }
         }
-        for m in try contexto.fetch(FetchDescriptor<AliasComercio>()) { meter(AliasRemoto(m, usuario: usuario)) }
         return filas
     }
 
@@ -120,13 +148,11 @@ public final class MotorSincronizacion {
 
     func bajarCambios() async throws {
         try await bajar(RestauranteRemoto.self, aplicar: aplicar)
-        try await bajar(PagoRemoto.self, aplicar: aplicar)
         try await bajar(ListaRemota.self, aplicar: aplicar)
         try await bajar(VisitaRemota.self, aplicar: aplicar)
         try await bajar(PlatoRemoto.self, aplicar: aplicar)
         try await bajar(FotoRemota.self, aplicar: aplicar)
         try await bajar(ListaRestauranteRemota.self, aplicar: aplicar)
-        try await bajar(AliasRemoto.self, aplicar: aplicar)
         try fusionarQuieroProbar()
     }
 
@@ -210,24 +236,6 @@ public final class MotorSincronizacion {
         return huella(RestauranteRemoto(m, usuario: usuario))
     }
 
-    private func aplicar(_ f: PagoRemoto) throws -> String? {
-        if f.borradoEn != nil {
-            if let m = indice.pagos.removeValue(forKey: f.id) { contexto.delete(m) }
-            return nil
-        }
-        let m: PagoCapturado
-        if let existente = indice.pagos[f.id] {
-            m = existente
-        } else {
-            m = PagoCapturado(comercioBruto: f.comercioBruto, importe: Importe(centimos: f.importeCentimos, divisa: f.divisa))
-            m.id = f.id
-            contexto.insert(m)
-            indice.pagos[f.id] = m
-        }
-        f.volcar(en: m)
-        return huella(PagoRemoto(m, usuario: usuario))
-    }
-
     private func aplicar(_ f: ListaRemota) throws -> String? {
         if f.borradoEn != nil {
             if let m = indice.listas.removeValue(forKey: f.id) { contexto.delete(m) }
@@ -251,6 +259,7 @@ public final class MotorSincronizacion {
             if let m = indice.visitas.removeValue(forKey: f.id) { contexto.delete(m) }
             return nil
         }
+        guard f.estado == EstadoVisita.valorada.rawValue else { return nil }
         let m: Visita
         if let existente = indice.visitas[f.id] {
             m = existente
@@ -263,8 +272,6 @@ public final class MotorSincronizacion {
         f.volcar(en: m)
         let restaurante = f.restauranteID.flatMap { indice.restaurantes[$0] }
         if m.restaurante !== restaurante { m.restaurante = restaurante }
-        let pago = f.pagoID.flatMap { indice.pagos[$0] }
-        if m.pago !== pago { m.pago = pago }
         return huella(VisitaRemota(m, usuario: usuario))
     }
 
@@ -273,7 +280,7 @@ public final class MotorSincronizacion {
             if let m = indice.platos.removeValue(forKey: f.id) { contexto.delete(m) }
             return nil
         }
-        guard let visita = indice.visitas[f.visitaID] else { return nil }
+        guard let visita = indice.visitas[f.visitaID], visita.estado == .valorada else { return nil }
         let m: Plato
         if let existente = indice.platos[f.id] {
             m = existente
@@ -293,7 +300,7 @@ public final class MotorSincronizacion {
             if let m = indice.fotos.removeValue(forKey: f.id) { contexto.delete(m) }
             return nil
         }
-        guard let visita = indice.visitas[f.visitaID] else { return nil }
+        guard let visita = indice.visitas[f.visitaID], visita.estado == .valorada else { return nil }
         let m: Foto
         if let existente = indice.fotos[f.id] {
             m = existente
@@ -326,26 +333,6 @@ public final class MotorSincronizacion {
             lista.restaurantes = actuales
         }
         return huella(ListaRestauranteRemota(lista: lista, restaurante: restaurante, usuario: usuario))
-    }
-
-    private func aplicar(_ f: AliasRemoto) throws -> String? {
-        if f.borradoEn != nil {
-            if let m = indice.alias.removeValue(forKey: f.id) { contexto.delete(m) }
-            return nil
-        }
-        guard let restaurante = indice.restaurantes[f.restauranteID] else { return nil }
-        let m: AliasComercio
-        if let existente = indice.alias[f.id] {
-            m = existente
-        } else {
-            m = AliasComercio(comercioLimpio: f.comercioLimpio, restaurante: restaurante)
-            m.id = f.id
-            contexto.insert(m)
-            indice.alias[f.id] = m
-        }
-        f.volcar(en: m)
-        if m.restaurante !== restaurante { m.restaurante = restaurante }
-        return AliasRemoto(m, usuario: usuario).map { huella($0) }
     }
 
     /// Si este iPhone creó su «Quiero probar» antes de bajar la de la cuenta, hay dos: se queda
@@ -485,7 +472,7 @@ public final class MotorSincronizacion {
         var listas: Set<String> = []
 
         for clave in pendientes.sorted() {
-            guard let id = ClaveFila(texto: clave)?.valores.first, let foto = fotos[id] else { continue }
+            guard let id = ClaveFila(texto: clave)?.valores.first, let foto = fotos[id], foto.visita?.estado == .valorada else { continue }
             if foto.rutaRemota != nil, foto.rutaMiniaturaRemota != nil {
                 listas.insert(clave)
                 continue
@@ -500,7 +487,7 @@ public final class MotorSincronizacion {
                 Registro.sincronizacion.error("No se pudo subir la imagen \(clave, privacy: .private): \(String(describing: error), privacy: .private)")
                 continue
             }
-            guard !foto.isDeleted else { continue }
+            guard !foto.isDeleted, foto.visita?.estado == .valorada else { continue }
             foto.rutaRemota = rutas.imagen
             foto.rutaMiniaturaRemota = rutas.miniatura
             try guardar()
@@ -526,7 +513,7 @@ public final class MotorSincronizacion {
             guard let ruta = foto.rutaMiniaturaRemota else { continue }
             do {
                 let datos = try await servicio.bajarImagen(ruta: ruta)
-                guard !foto.isDeleted else { continue }
+                guard !foto.isDeleted, foto.visita?.estado == .valorada else { continue }
                 foto.miniatura = datos
                 try guardar()
             } catch {
@@ -613,23 +600,19 @@ public final class MotorSincronizacion {
 /// Modelos locales por id, para resolver relaciones al aplicar filas bajadas.
 struct IndiceLocal {
     var restaurantes: [UUID: Restaurante] = [:]
-    var pagos: [UUID: PagoCapturado] = [:]
     var listas: [UUID: Lista] = [:]
     var visitas: [UUID: Visita] = [:]
     var platos: [UUID: Plato] = [:]
     var fotos: [UUID: Foto] = [:]
-    var alias: [UUID: AliasComercio] = [:]
 
     init() {}
 
     init(_ contexto: ModelContext) throws {
         restaurantes = try Self.porID(contexto, \Restaurante.id)
-        pagos = try Self.porID(contexto, \PagoCapturado.id)
         listas = try Self.porID(contexto, \Lista.id)
         visitas = try Self.porID(contexto, \Visita.id)
         platos = try Self.porID(contexto, \Plato.id)
         fotos = try Self.porID(contexto, \Foto.id)
-        alias = try Self.porID(contexto, \AliasComercio.id)
     }
 
     static func porID<T: PersistentModel>(_ contexto: ModelContext, _ id: KeyPath<T, UUID>) throws -> [UUID: T] {

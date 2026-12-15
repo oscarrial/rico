@@ -30,6 +30,14 @@ struct MapaTests {
         try contexto.fetch(FetchDescriptor<Restaurante>())
     }
 
+    @Test func laListaDeLaZonaIncluyeBordesYElAntimeridiano() {
+        let zona = ZonaMapa(latitud: 42, longitud: 179, latitudDelta: 2, longitudDelta: 4)
+        #expect(zona.contiene(latitud: 43, longitud: -179))
+        #expect(zona.contiene(latitud: 41, longitud: 177))
+        #expect(!zona.contiene(latitud: 42, longitud: -178))
+        #expect(!zona.contiene(latitud: 44, longitud: 179))
+    }
+
     private func pines() throws -> [PinRestaurante] {
         let listas = try contexto.fetch(FetchDescriptor<Lista>())
         return SitiosMapa.pines(try restaurantes(), quieroProbar: SitiosMapa.idsQuieroProbar(listas))

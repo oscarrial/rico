@@ -81,6 +81,20 @@ struct ListasTests {
         #expect(!lista.contiene(restaurante))
     }
 
+    @Test func anadirDesdeBusquedaReutilizaElSitioSinCrearVisitas() throws {
+        let lugar = LugarEncontrado(mapItemID: "sede-1", nombre: "Casa Ana", ciudad: "Vigo", latitud: 42, longitud: -8)
+        let pendiente = try contexto.listaQuieroProbar()
+        let propia = try contexto.crearLista(nombre: "Con amigos", esPremium: false)
+        let primero = try contexto.restaurante(para: lugar)
+        try contexto.anadir(primero, a: pendiente)
+        let repetido = try contexto.restaurante(para: lugar)
+        try contexto.anadir(repetido, a: propia)
+        #expect(primero.id == repetido.id)
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 0)
+        #expect(pendiente.contiene(primero))
+        #expect(propia.contiene(primero))
+    }
+
     @Test func borrarListaNoBorraRestaurantes() throws {
         let restaurante = Restaurante(nombre: "Casa Marcelo")
         contexto.insert(restaurante)

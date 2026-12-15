@@ -25,11 +25,11 @@ public struct CandidatoPuntuado: Sendable, Hashable {
 public enum DecisionEmparejado: Sendable, Equatable {
     /// Se asigna sin preguntar.
     case asignado(id: String, puntuacion: Double, porAlias: Bool)
-    /// La notificación propone hasta 3 candidatos, el mejor primero.
+    /// La bandeja propone hasta 3 candidatos, el mejor primero.
     case proponer([CandidatoPuntuado])
     /// Queda en la bandeja para que el usuario elija (puede no haber candidatos).
     case bandeja([CandidatoPuntuado])
-    /// Súper, gasolinera, tienda…: se guarda descartado y no molesta.
+    /// Súper, gasolinera, tienda… Se descarta sin guardar.
     case noRestauracion
 }
 
@@ -40,6 +40,7 @@ public struct Emparejador: Sendable {
     public var umbralProponer: Double
     public var radioMetros: Double
     public var maximoPropuestas: Int
+    public var margenMinimo: Double = 0.15
 
     public init(umbralAsignar: Double = 0.75, umbralProponer: Double = 0.45, radioMetros: Double = 150, maximoPropuestas: Int = 3) {
         self.umbralAsignar = umbralAsignar
@@ -48,23 +49,21 @@ public struct Emparejador: Sendable {
         self.maximoPropuestas = maximoPropuestas
     }
 
-    /// - Parameter alias: comercio limpio → id de restaurante, aprendido de las correcciones del usuario.
-    public func decidir(comercio: String, candidatos: [CandidatoLugar], alias: [String: String] = [:]) -> DecisionEmparejado {
+    /// Los alias solo refuerzan sedes candidatas, nunca sustituyen la comprobación de la ubicación.
+    public func decidir(comercio: String, candidatos: [CandidatoLugar], alias: Set<String> = []) -> DecisionEmparejado {
         let limpio = LimpiadorComercio.limpiar(comercio)
-
-        if let id = alias[limpio] {
-            return .asignado(id: id, puntuacion: 1, porAlias: true)
-        }
-        if ClasificadorComercio.esNoRestauracion(limpio) {
+        if FiltroSitios.pareceTienda(comercio) {
             return .noRestauracion
         }
 
-        let puntuados = puntuar(comercioLimpio: limpio, candidatos: candidatos)
+        let puntuados = puntuar(comercioLimpio: limpio, candidatos: candidatos, alias: alias)
         guard let mejor = puntuados.first else { return .bandeja([]) }
 
-        let propuestas = Array(puntuados.prefix(maximoPropuestas))
-        if mejor.puntuacion > umbralAsignar {
-            return .asignado(id: mejor.candidato.id, puntuacion: mejor.puntuacion, porAlias: false)
+        let propuestas = Array(puntuados.prefix(max(1, min(3, maximoPropuestas))))
+        let ventaja = mejor.puntuacion - (puntuados.dropFirst().first?.puntuacion ?? 0)
+        if mejor.puntuacion > umbralAsignar, ventaja >= margenMinimo,
+           mejor.similitudTexto >= 0.85, let metros = mejor.candidato.distanciaMetros, (0...radioMetros).contains(metros) {
+            return .asignado(id: mejor.candidato.id, puntuacion: mejor.puntuacion, porAlias: alias.contains(mejor.candidato.id))
         }
         if mejor.puntuacion >= umbralProponer {
             return .proponer(propuestas)
@@ -73,16 +72,18 @@ public struct Emparejador: Sendable {
     }
 
     /// Candidatos ordenados de mejor a peor.
-    public func puntuar(comercioLimpio: String, candidatos: [CandidatoLugar]) -> [CandidatoPuntuado] {
+    public func puntuar(comercioLimpio: String, candidatos: [CandidatoLugar], alias: Set<String> = []) -> [CandidatoPuntuado] {
         candidatos
             .map { candidato in
-                let texto = Self.similitudTexto(comercioLimpio, LimpiadorComercio.limpiar(candidato.nombre))
+                let texto = alias.contains(candidato.id) ? 1 : Self.similitudTexto(comercioLimpio, LimpiadorComercio.limpiar(candidato.nombre))
                 let cercania = candidato.distanciaMetros.map { max(0, 1 - $0 / radioMetros) } ?? 0
                 let visitado = candidato.visitadoAntes ? 1.0 : 0
                 let total = 0.6 * texto + 0.3 * cercania + 0.1 * visitado
                 return CandidatoPuntuado(candidato: candidato, puntuacion: total, similitudTexto: texto)
             }
-            .sorted { $0.puntuacion > $1.puntuacion }
+            .sorted { a, b in
+                a.puntuacion == b.puntuacion ? a.candidato.id < b.candidato.id : a.puntuacion > b.puntuacion
+            }
     }
 
     /// Jaro-Winkler sobre el texto tal cual y con las palabras ordenadas; si las palabras de uno

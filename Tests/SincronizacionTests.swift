@@ -185,6 +185,27 @@ struct SincronizacionTests {
 
     // MARK: Subida
 
+    @Test func unBorradorYUnPagoDescartadoNuncaSalenDelTelefono() async throws {
+        let visita = try visitaCompleta(en: contexto)
+        visita.estado = .borrador
+        let pago = PagoCapturado(comercioBruto: "Comercio de prueba", importe: Importe(centimos: 980))
+        pago.estado = .descartado
+        contexto.insert(pago)
+        let foto = Foto(datos: Data([1]), miniatura: Data([1]), fecha: visita.fecha, orden: 0)
+        contexto.insert(foto)
+        foto.visita = visita
+        try contexto.save()
+        try await motor.sincronizar()
+        #expect(servidor.subidas.isEmpty)
+        #expect(try !motor.hayPendientes())
+        visita.estado = .valorada
+        try contexto.save()
+        try await motor.sincronizar()
+        #expect(servidor.todas(VisitaRemota.self).count == 1)
+        #expect(servidor.todas(PagoRemoto.self).isEmpty)
+        #expect(servidor.todas(AliasRemoto.self).isEmpty)
+    }
+
     @Test func subeLoNuevo() async throws {
         let visita = try visitaCompleta(en: contexto)
         try await motor.sincronizar()
@@ -258,8 +279,8 @@ struct SincronizacionTests {
         try await motor.sincronizar()
 
         let orden = servidor.subidas.map(\.tabla)
-        #expect(orden == [.restaurantes, .pagosCapturados, .listas, .visitas, .platos, .fotos, .listaRestaurantes, .aliasComercio])
-        #expect(servidor.fila(VisitaRemota.self, ClaveFila(visita.id))?.pagoID == pago.id)
+        #expect(orden == [.restaurantes, .listas, .visitas, .platos, .fotos, .listaRestaurantes])
+        #expect(servidor.fila(VisitaRemota.self, ClaveFila(visita.id))?.pagoID == nil)
         #expect(servidor.todas(ListaRestauranteRemota.self).map(\.clave) == [ClaveFila(lista.id, visita.restaurante!.id)])
     }
 
@@ -542,7 +563,7 @@ struct SincronizacionTests {
         #expect(try idaYVuelta(v) == v)
         #expect(try claves(v) == ["id", "usuario_id", "restaurante_id", "pago_id", "fecha", "estado", "estrellas", "resena", "volveria", "importe_centimos", "divisa", "comensales", "pague_todo", "ocasion", "origen", "creada_por_ia", "borrado_en"])
         #expect(v.volveria == "si")
-        #expect(v.pagoID == pago.id)
+        #expect(v.pagoID == nil)
 
         // Plato
         let pl = try #require(PlatoRemoto(plato, usuario: usuario))

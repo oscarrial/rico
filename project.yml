@@ -57,8 +57,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: "Para sugerirte las fotos que hiciste en cada restaurante y guardarlas en tu diario."
         # Mapa y captura de pagos (al pagar con Apple Pay ayuda a reconocer el restaurante).
-        NSLocationWhenInUseUsageDescription: "Para centrar el mapa donde estás y reconocer en qué restaurante has pagado. Tu ubicación no sale del iPhone."
-        NSLocationAlwaysAndWhenInUseUsageDescription: "Si lo activas, Rico te pregunta «¿Has comido en…?» cuando pasas un rato en un restaurante, aunque pagues en efectivo. Tu ubicación no sale del iPhone."
+        NSLocationWhenInUseUsageDescription: "Para buscar restaurantes cercanos con Mapas y ayudarte a reconocer dónde has comido. Con cuenta, se guarda la dirección del sitio que elijas."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Si activas los avisos al salir, Rico usa tus estancias en segundo plano para sugerir restaurantes con Mapas, incluso cuando paga otra persona."
+        RicoAtajoCompartido: "https://www.icloud.com/shortcuts/$(RICO_ATAJO_ID)"
         RicoAppGroup: group.$(PRODUCT_BUNDLE_IDENTIFIER)
         RicoSupabaseHost: $(RICO_SUPABASE_HOST)
         RicoSupabaseClave: $(RICO_SUPABASE_CLAVE)

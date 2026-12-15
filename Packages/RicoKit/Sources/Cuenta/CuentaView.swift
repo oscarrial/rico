@@ -36,17 +36,27 @@ public struct CuentaView: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent {
-                        Text(verbatim: cuenta.sesion?.correo ?? "—")
-                    } label: {
-                        Text("Correo", bundle: .module)
+                    if let correo = cuenta.sesion?.correo {
+                        LabeledContent {
+                            Text(verbatim: correo)
+                        } label: {
+                            Text("Correo", bundle: .module)
+                        }
                     }
                     if cuenta.fase == .soloLocal {
-                        Text("Sin cuenta: tus datos solo están en este iPhone.", bundle: .module)
+                        Text("Tu diario se guarda en este iPhone, sin sincronización con el servidor de Rico.", bundle: .module)
                             .foregroundStyle(Color.ricoSecundario)
                     }
                     if cuenta.sesion != nil, let sincronizador, sincronizador.activo {
                         LineaGuardado(sincronizador: sincronizador)
+                    }
+                }
+
+                if let ajustes {
+                    Section {
+                        ajustes
+                    } footer: {
+                        Text("Siempre puedes apuntar visitas a mano. Para dejar de enviar pagos a Rico, desactiva la automatización en Atajos.", bundle: .module)
                     }
                 }
 
@@ -72,12 +82,6 @@ public struct CuentaView: View {
                         .frame(minHeight: Medidas.toqueMinimo)
                     }
                     .foregroundStyle(Color.ricoTinta)
-                }
-
-                if let ajustes {
-                    Section {
-                        ajustes
-                    }
                 }
 
                 if cuenta.sesion != nil {

@@ -105,15 +105,20 @@ struct PinGrupoView: View {
     let cantidad: Int
 
     var body: some View {
-        Text(verbatim: "\(cantidad)")
+        HStack(spacing: 4) {
+            Image(systemName: "square.stack.fill")
+                .accessibilityHidden(true)
+            Text(verbatim: "\(cantidad)")
+        }
             .font(.rico(.subheadline, peso: .heavy))
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize()
+            .padding(.horizontal, 8)
             .frame(minWidth: 36, minHeight: 36)
             .foregroundStyle(Color.ricoTinta)
-            .background(Color.ricoSuperficie, in: Circle())
-            .overlay(Circle().strokeBorder(Color.ricoTinta, lineWidth: 2))
+            .background(Color.ricoSuperficie, in: RoundedRectangle(cornerRadius: Medidas.radioControl))
+            .overlay(RoundedRectangle(cornerRadius: Medidas.radioControl).strokeBorder(Color.ricoTinta, lineWidth: 2))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
             .frame(minWidth: Medidas.toqueMinimo, minHeight: Medidas.toqueMinimo)
             .contentShape(Rectangle())

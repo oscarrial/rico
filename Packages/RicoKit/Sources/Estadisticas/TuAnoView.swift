@@ -99,9 +99,9 @@ struct TuAnoView: View {
                     }
                 )
             }
-            if !resumen.porCocina.isEmpty {
+            if resumen.conImporte > 0, !resumen.porCocina.isEmpty {
                 lista(
-                    titulo: Text("Gasto por tipo de cocina", bundle: .module),
+                    titulo: Text("Gasto por tipo de cocina en \(resumen.divisa)", bundle: .module),
                     filas: resumen.porCocina.map { cocina in (nombre: cocina.nombre, valor: cocina.gasto.textoMoneda) }
                 )
             }
@@ -111,41 +111,50 @@ struct TuAnoView: View {
     private func evolucion(_ resumen: ResumenAnual) -> some View {
         Tarjeta {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Gasto en 12 meses", bundle: .module)
+                Text("Importes de los últimos 12 meses", bundle: .module)
                     .font(.rico(.footnote, peso: .heavy))
                     .foregroundStyle(Color.ricoSecundario)
-                Text(resumen.gasto.textoMoneda)
-                    .font(.rico(.title2, peso: .black))
-                    .foregroundStyle(Color.ricoTinta)
-                Chart(resumen.meses) { mes in
-                    BarMark(
-                        x: .value(String(localized: "Mes", bundle: .module), formato.mesCorto(mes.mes)),
-                        y: .value(String(localized: "Gasto", bundle: .module), mes.gasto.euros)
-                    )
-                    .foregroundStyle(Color.ricoTomate)
-                    .cornerRadius(4)
-                    .accessibilityLabel(Text(formato.mesYAno(mes.mes)))
-                    .accessibilityValue(Text("\(mes.gasto.textoMoneda), ^[\(mes.visitas) visita](inflect: true)", bundle: .module))
+                if resumen.conImporte > 0 {
+                    Text(resumen.gasto.textoMoneda)
+                        .font(.rico(.title2, peso: .black))
+                        .foregroundStyle(Color.ricoTinta)
                 }
-                .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel()
-                            .font(.rico(.caption2, peso: .semibold))
-                            .foregroundStyle(Color.ricoSecundario)
-                    }
+                DetalleImportes(visitas: resumen.visitas, conImporte: resumen.conImporte, totales: resumen.totalesPorDivisa)
+                if resumen.meses.filter({ $0.gasto.centimos > 0 }).count > 1 {
+                    graficoAnual(resumen)
                 }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
-                        AxisGridLine()
-                            .foregroundStyle(Color.ricoLinea)
-                        AxisValueLabel(format: FloatingPointFormatStyle<Double>.Currency(code: resumen.divisa).precision(.fractionLength(0)))
-                            .font(.rico(.caption2, peso: .semibold))
-                            .foregroundStyle(Color.ricoSecundario)
-                    }
-                }
-                .frame(height: 170)
             }
         }
+    }
+
+    private func graficoAnual(_ resumen: ResumenAnual) -> some View {
+        Chart(resumen.meses) { mes in
+            BarMark(
+                x: .value(String(localized: "Mes", bundle: .module), formato.mesCorto(mes.mes)),
+                y: .value(String(localized: "Gasto", bundle: .module), mes.gasto.euros)
+            )
+            .foregroundStyle(Color.ricoTomate)
+            .cornerRadius(4)
+            .accessibilityLabel(Text(formato.mesYAno(mes.mes)))
+            .accessibilityValue(Text("\(mes.gasto.textoMoneda), ^[\(mes.visitas) visita](inflect: true)", bundle: .module))
+        }
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.rico(.caption2, peso: .semibold))
+                    .foregroundStyle(Color.ricoSecundario)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) { _ in
+                AxisGridLine()
+                    .foregroundStyle(Color.ricoLinea)
+                AxisValueLabel(format: FloatingPointFormatStyle<Double>.Currency(code: resumen.divisa).precision(.fractionLength(0)))
+                    .font(.rico(.caption2, peso: .semibold))
+                    .foregroundStyle(Color.ricoSecundario)
+            }
+        }
+        .frame(height: 170)
     }
 
     private func lista(titulo: Text, filas: [(nombre: String, valor: String)]) -> some View {

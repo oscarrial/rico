@@ -154,11 +154,11 @@ struct EvaluadorEstanciaTests {
         let dudosa = evaluador.decidir(estancia(minutos: 60), candidatos: [bar("a", aMetros: 40), bar("b", aMetros: -48)])
         #expect(dudosa == .ignorar(.ambigua))
 
-        // Si uno está muy cerca, es ese aunque haya otro al lado.
+        // La proximidad por sí sola tampoco resuelve dos locales contiguos.
         let cerca = bar("a", aMetros: 10)
         let punto = estancia(minutos: 60)
         let clara = evaluador.decidir(punto, candidatos: [cerca, bar("b", aMetros: -15)])
-        #expect(clara == .preguntar(candidatoID: "a", distanciaMetros: DistanciaGeo.metros(punto.latitud, punto.longitud, cerca.latitud, cerca.longitud)))
+        #expect(clara == .ignorar(.ambigua))
     }
 
     @Test func lasNochesSeReconocen() {

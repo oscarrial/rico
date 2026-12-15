@@ -29,6 +29,7 @@ public struct MapaView: View {
     @State private var avisoSinPermiso = false
     @State private var errorGuardar = false
     @State private var anadidos = 0
+    @State private var mostrandoZona = false
 
     public init() {}
 
@@ -47,6 +48,9 @@ public struct MapaView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Restaurante.self) { restaurante in
                     FichaRestauranteView(restaurante: restaurante)
+                }
+                .sheet(isPresented: $mostrandoZona) {
+                    ListaZonaMapa(zona: zonaVisible, pines: pines, explorados: explorados)
                 }
                 .sheet(item: $hoja) { hoja in
                     NavigationStack {
@@ -178,6 +182,11 @@ public struct MapaView: View {
                     botonUbicacion
                 }
             }
+            Button { mostrandoZona = true } label: {
+                Label { Text("Ver lista de la zona", bundle: .module) } icon: { Image(systemName: "list.bullet") }
+                    .modifier(EstiloAviso())
+            }
+            .buttonStyle(.plain)
             if modo == .explorar {
                 selectorTipos
                     .transition(.opacity)
@@ -202,8 +211,7 @@ public struct MapaView: View {
                 } label: {
                     opcion.titulo
                         .font(.rico(.subheadline, peso: .heavy))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(activo ? Color.ricoTinta : Color.ricoSecundario)
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo)

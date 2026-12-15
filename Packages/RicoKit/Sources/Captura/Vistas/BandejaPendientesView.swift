@@ -19,9 +19,10 @@ public struct BandejaPendientesView: View {
 
     @State private var ruta: [Paso] = []
     @State private var errorGuardar = false
+    @State private var paraDescartar: Visita?
+    @State private var paraValorar: Visita?
 
     enum Paso: Hashable {
-        case valorar(Visita)
         case elegirSitio(Visita)
         case guia
     }
@@ -34,16 +35,16 @@ public struct BandejaPendientesView: View {
                 ForEach(pendientes) { visita in
                     FilaPendiente(
                         visita: visita,
-                        alValorar: { ruta.append(.valorar(visita)) },
+                        alValorar: { paraValorar = visita },
                         alElegirSitio: { ruta.append(.elegirSitio(visita)) },
-                        alDescartar: { descartar(visita) }
+                        alDescartar: { paraDescartar = visita }
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 7, leading: Medidas.margen, bottom: 7, trailing: Medidas.margen))
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
-                            descartar(visita)
+                            paraDescartar = visita
                         } label: {
                             Label { Text("Descartar", bundle: .module) } icon: { Image(systemName: "xmark") }
                         }
@@ -71,18 +72,30 @@ public struct BandejaPendientesView: View {
             }
             .navigationDestination(for: Paso.self) { paso in
                 switch paso {
-                case let .valorar(visita):
-                    FichaRapidaView(modelo: FichaRapidaModelo(visita: visita)) { guardada in
-                        confirmar(guardada)
-                    }
                 case let .elegirSitio(visita):
                     ElegirSitioView(visita: visita) { asignada in
                         // Del buscador se pasa directamente a valorar.
-                        ruta = [.valorar(asignada)]
+                        ruta = []
+                        paraValorar = asignada
                     }
                 case .guia:
                     GuiaAtajoView()
                 }
+            }
+            .sheet(item: $paraValorar) { visita in
+                ValorarVisitaView(visitaID: visita.id)
+            }
+            .confirmationDialog(Text("¿Descartar esta visita?", bundle: .module), isPresented: Binding(
+                get: { paraDescartar != nil },
+                set: { if !$0 { paraDescartar = nil } }
+            ), titleVisibility: .visible, presenting: paraDescartar) { visita in
+                Button(role: .destructive) { descartar(visita) } label: { Text("Esta vez no", bundle: .module) }
+                if visita.origen == .ubicacion {
+                    Button(role: .destructive) { descartar(visita, silenciar: true) } label: {
+                        Text("Silenciar este sitio", bundle: .module)
+                    }
+                }
+                Button(role: .cancel) {} label: { Text("Cancelar", bundle: .module) }
             }
             .alert(Text("No se pudo guardar el cambio", bundle: .module), isPresented: $errorGuardar) {
                 Button { } label: { Text("Vale", bundle: .module) }
@@ -94,20 +107,20 @@ public struct BandejaPendientesView: View {
     private var vacio: some View {
         EstadoVacio(
             marca: Text("Nada por valorar", bundle: .module),
-            texto: Text("Cuando pagues con Apple Pay en un restaurante, aparecerá aquí para que lo valores en un momento.", bundle: .module)
+            texto: Text("Aquí aparecerán las comidas que Rico te sugiera.", bundle: .module)
         ) {
             NavigationLink(value: Paso.guia) {
-                Text("Configurar el atajo", bundle: .module)
+                Text("Avisos de visitas", bundle: .module)
             }
             .buttonStyle(.ricoPrincipal)
             .padding(.horizontal, 40)
         }
     }
 
-    private func descartar(_ visita: Visita) {
+    private func descartar(_ visita: Visita, silenciar: Bool = false) {
         let id = visita.id
         do {
-            try AccionesBandeja.descartar(visita, en: contexto)
+            try AccionesBandeja.descartar(visita, en: contexto, silenciar: silenciar)
             NotificadorLocal().cancelar(visitaID: id)
         } catch {
             contexto.rollback()
@@ -116,14 +129,6 @@ public struct BandejaPendientesView: View {
         }
     }
 
-    private func confirmar(_ visita: Visita) {
-        NotificadorLocal().cancelar(visitaID: visita.id)
-        do {
-            try AccionesBandeja.confirmar(visita, en: contexto)
-        } catch {
-            Registro.captura.error("No se pudo confirmar el sitio: \(String(describing: error), privacy: .public)")
-        }
-    }
 }
 
 /// Una visita por valorar, con sus acciones.
@@ -155,17 +160,15 @@ struct FilaPendiente: View {
             HStack(spacing: 8) {
                 if restaurante != nil {
                     BotonFila(texto: Text("Valorar", bundle: .module), principal: true, accion: alValorar)
-                    if estadoPago == .propuesto {
-                        BotonFila(texto: Text("Otro sitio", bundle: .module), principal: false, accion: alElegirSitio)
-                    }
+                    BotonFila(texto: Text("Cambiar sitio", bundle: .module), principal: false, accion: alElegirSitio)
                 } else {
                     BotonFila(texto: Text("Elegir sitio", bundle: .module), principal: true, accion: alElegirSitio)
                 }
             }
 
-            if visita.pago != nil, estadoPago != .asignado {
+            Group {
                 Button(action: alDescartar) {
-                    Text("No era un restaurante", bundle: .module)
+                    Text("Descartar visita", bundle: .module)
                         .font(.rico(.subheadline, peso: .bold))
                         .foregroundStyle(Color.ricoSecundario)
                         .frame(minHeight: Medidas.toqueMinimo)

@@ -10,6 +10,8 @@ struct DetalleListaView: View {
     let lista: Lista
 
     @Environment(\.modelContext) private var contexto
+    @State private var buscandoSitio = false
+    @State private var falloAlQuitar = false
 
     private var restaurantes: [Restaurante] {
         (lista.restaurantes ?? []).sorted { $0.nombre.localizedStandardCompare($1.nombre) == .orderedAscending }
@@ -25,7 +27,12 @@ struct DetalleListaView: View {
                 .listRowBackground(Color.ricoSuperficie)
                 .swipeActions(edge: .trailing) {
                     Button {
-                        try? contexto.quitar(restaurante, de: lista)
+                        do {
+                            try contexto.quitar(restaurante, de: lista)
+                        } catch {
+                            contexto.rollback()
+                            falloAlQuitar = true
+                        }
                     } label: {
                         Label { Text("Quitar", bundle: .module) } icon: { Image(systemName: "bookmark.slash") }
                     }
@@ -41,6 +48,21 @@ struct DetalleListaView: View {
         }
         .navigationTitle(titulo)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if !ordenados.isEmpty {
+                    Button { buscandoSitio = true } label: {
+                        Label { Text("Añadir sitio", bundle: .module) } icon: { Image(systemName: "plus") }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $buscandoSitio) {
+            AnadirSitioListaView(lista: lista)
+        }
+        .alert(Text("No se pudo quitar el sitio. Inténtalo de nuevo.", bundle: .module), isPresented: $falloAlQuitar) {
+            Button(role: .cancel) {} label: { Text("Vale", bundle: .module) }
+        }
     }
 
     private var titulo: Text {
@@ -54,8 +76,14 @@ struct DetalleListaView: View {
         EstadoVacio(
             simbolo: "bookmark",
             titulo: Text("Aún no hay sitios", bundle: .module),
-            texto: Text("Abre un restaurante desde el diario o el mapa y pulsa el marcador para guardarlo aquí.", bundle: .module)
-        )
+            texto: Text("Busca un restaurante o elige uno de tu diario.", bundle: .module)
+        ) {
+            Button { buscandoSitio = true } label: {
+                Text("Añadir sitio", bundle: .module)
+            }
+            .buttonStyle(.ricoPrincipal)
+            .padding(.horizontal, Medidas.margen)
+        }
     }
 }
 

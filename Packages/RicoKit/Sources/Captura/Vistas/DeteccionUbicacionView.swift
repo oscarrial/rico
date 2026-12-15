@@ -9,7 +9,7 @@ struct DeteccionUbicacionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            TituloSeccion(Text("Lo más fácil: un botón", bundle: .module))
+            TituloSeccion(Text("Cuando paga otra persona", bundle: .module))
             Tarjeta {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 12) {
@@ -22,7 +22,7 @@ struct DeteccionUbicacionView: View {
                             Text("Detectar comidas por ubicación", bundle: .module)
                                 .font(.rico(.headline, peso: .heavy))
                                 .foregroundStyle(Color.ricoTinta)
-                            Text("Si a la hora de comer o de cenar pasas más de 40 minutos en un restaurante, Rico te pregunta si has comido allí. Sirve aunque pagues en efectivo o invite otro. Nunca pregunta por los bares de al lado de donde duermes, y gasta muy poca batería.", bundle: .module)
+                            Text("Con ubicación «Siempre», Rico puede sugerirte una visita después de salir. Busca estancias de 40 minutos a 4 horas en horario de comida o cena. Recuerda en el iPhone las zonas donde duermes para evitar avisos cerca de casa.", bundle: .module)
                                 .font(.rico(.subheadline, peso: .semibold))
                                 .foregroundStyle(Color.ricoSecundario)
                         }

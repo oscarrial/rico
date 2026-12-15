@@ -45,6 +45,47 @@ struct FichaRapidaTests {
         #expect(throws: ErrorFicha.sinNota) { try modelo.guardar(en: contexto) }
     }
 
+    @Test func pagoSinRepartoNoSuponePrecioIndividual() throws {
+        let modelo = FichaRapidaModelo(lugar: grelo)
+        modelo.estrellas = 4
+        modelo.importeTexto = "80,00"
+        modelo.divisa = "GBP"
+        let visita = try modelo.guardar(en: contexto)
+        #expect(visita.importe?.divisa == "GBP")
+        #expect(visita.importePorPersona == nil)
+        let edicion = FichaRapidaModelo(visita: visita)
+        edicion.comensales = 4
+        try edicion.guardar(en: contexto)
+        #expect(visita.importePorPersona?.centimos == 2000)
+        edicion.importeTexto = "-45"
+        #expect(!edicion.puedeGuardar)
+        #expect(throws: ErrorFicha.importeInvalido) { try edicion.guardar(en: contexto) }
+        #expect(visita.importe?.centimos == 8000)
+    }
+
+    @Test func quitarPendienteYBorrarVisitaConservaListasYOtrasVisitas() throws {
+        let restaurante = try contexto.restaurante(para: grelo)
+        let pendiente = try contexto.listaQuieroProbar()
+        let propia = try contexto.crearLista(nombre: "Favoritos", esPremium: false)
+        try contexto.anadir(restaurante, a: pendiente)
+        try contexto.anadir(restaurante, a: propia)
+        let primera = FichaRapidaModelo(restaurante: restaurante)
+        primera.estrellas = 4
+        let guardada = try primera.guardar(en: contexto)
+        #expect(pendiente.contiene(restaurante))
+        let segunda = FichaRapidaModelo(restaurante: restaurante)
+        segunda.estrellas = 5
+        segunda.platos = [BorradorPlato(nombre: "Filloas")]
+        segunda.anadirFoto(BorradorFoto(miniatura: Data([1]), datos: Data([2]), fecha: .now))
+        let borrar = try segunda.guardar(en: contexto, quitarDeQuieroProbar: true)
+        #expect(!pendiente.contiene(restaurante))
+        try contexto.borrarVisita(borrar)
+        #expect(propia.contiene(restaurante))
+        #expect(try contexto.fetch(FetchDescriptor<Visita>()).map(\.id) == [guardada.id])
+        #expect(try contexto.fetchCount(FetchDescriptor<Plato>()) == 0)
+        #expect(try contexto.fetchCount(FetchDescriptor<Foto>()) == 0)
+    }
+
     @Test func segundaVisitaReutilizaElRestaurante() throws {
         for nota in [4.0, 5.0] {
             let modelo = FichaRapidaModelo(lugar: grelo)

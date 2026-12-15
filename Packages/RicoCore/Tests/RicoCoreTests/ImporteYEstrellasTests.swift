@@ -30,10 +30,12 @@ struct ImporteTests {
 
     @Test func porPersona() {
         let total = Importe(centimos: 4800)
-        #expect(total.porPersona(comensales: 2, pagueTodo: true).centimos == 2400)
-        #expect(total.porPersona(comensales: 3, pagueTodo: true).centimos == 1600)
-        #expect(total.porPersona(comensales: 4, pagueTodo: false).centimos == 4800)
-        #expect(total.porPersona(comensales: 0, pagueTodo: true).centimos == 4800)
+        #expect(total.porPersona(comensales: 2, pagueTodo: true)?.centimos == 2400)
+        #expect(total.porPersona(comensales: 3, pagueTodo: true)?.centimos == 1600)
+        #expect(total.porPersona(comensales: 4, pagueTodo: false)?.centimos == 4800)
+        #expect(total.porPersona(comensales: 1, pagueTodo: false) == total)
+        #expect(total.porPersona(comensales: 1, pagueTodo: true) == nil)
+        #expect(total.porPersona(comensales: 0, pagueTodo: true) == nil)
     }
 }
 
@@ -66,7 +68,8 @@ struct FiltroPagosTests {
 
     @Test func ignoraImportesPequenos() {
         let pago = PagoEntrante(comercio: "CAFE MOLINO", importe: Importe(centimos: 180), fecha: ahora)
-        #expect(FiltroPagos().evaluar(pago, recientes: []) == .ignorarImporte)
+        #expect(FiltroPagos().evaluar(pago, recientes: []) == .aceptar)
+        #expect(FiltroPagos(importeMinimo: Importe(centimos: 500)).evaluar(pago, recientes: []) == .ignorarImporte)
     }
 
     @Test func ignoraTarjetasNoVigiladas() {

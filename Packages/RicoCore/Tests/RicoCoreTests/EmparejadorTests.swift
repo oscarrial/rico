@@ -58,13 +58,25 @@ struct EmparejadorTests {
         #expect(emparejador.decidir(comercio: "O GRELO", candidatos: []) == .bandeja([]))
     }
 
-    @Test func elAliasAprendidoGanaSiempre() {
+    @Test func unAliasSinUbicacionNoDecideLaSede() {
         let decision = emparejador.decidir(
             comercio: "REST CASA PEPE SL",
             candidatos: [],
-            alias: ["casa pepe": "restaurante-42"]
+            alias: ["restaurante-42"]
         )
-        #expect(decision == .asignado(id: "restaurante-42", puntuacion: 1, porAlias: true))
+        #expect(decision == .bandeja([]))
+    }
+
+    @Test func dosSucursalesContiguasRequierenConfirmacion() {
+        let decision = emparejador.decidir(comercio: "Casa Pepe", candidatos: [
+            CandidatoLugar(id: "a", nombre: "Casa Pepe", distanciaMetros: 30, visitadoAntes: true),
+            CandidatoLugar(id: "b", nombre: "Casa Pepe", distanciaMetros: 35)
+        ], alias: ["a"])
+        guard case let .proponer(opciones) = decision else {
+            Issue.record("Dos sedes indistinguibles se deben proponer")
+            return
+        }
+        #expect(opciones.map(\.candidato.id) == ["a", "b"])
     }
 
     @Test(arguments: ["MERCADONA VIGO 2231", "REPSOL ES 1234", "FARMACIA LDO. GARCIA", "ESTACION DE SERVICIO A9"])

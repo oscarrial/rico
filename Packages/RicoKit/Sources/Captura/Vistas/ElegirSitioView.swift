@@ -34,8 +34,10 @@ public struct ElegirSitioView: View {
         self.buscador = buscador
         self.buscadorCercano = buscadorCercano
         self.alElegir = alElegir
-        _texto = State(initialValue: Self.textoInicial(visita))
+        _texto = State(initialValue: "")
     }
+
+    private var propuestas: [LugarEncontrado] { AccionesBandeja.propuestas(visita) }
 
     public var body: some View {
         List {
@@ -43,6 +45,32 @@ public struct ElegirSitioView: View {
                 cabecera
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+            }
+
+            if !propuestas.isEmpty && texto.isEmpty {
+                Section {
+                    ForEach(propuestas) { lugar in
+                        Button {
+                            elegir { _ = try AccionesBandeja.asignar(visita, lugar: lugar, en: contexto) }
+                        } label: {
+                            fila(nombre: lugar.nombre, detalle: [lugar.direccion, lugar.ciudad])
+                        }
+                    }
+                } header: {
+                    Text("Posibles sitios", bundle: .module)
+                }
+            }
+
+            if let nombre = texto.nilSiVacio {
+                Button {
+                    elegir {
+                        let sitio = try contexto.restaurante(manual: RestauranteManual(nombre: nombre))
+                        try AccionesBandeja.asignar(visita, restaurante: sitio, en: contexto)
+                    }
+                } label: {
+                    Text("Añadir «\(nombre)» a mano", bundle: .module)
+                        .frame(minHeight: 44)
+                }
             }
 
             if !delDiario.isEmpty {
@@ -57,6 +85,11 @@ public struct ElegirSitioView: View {
                 } header: {
                     Text("En tu diario", bundle: .module)
                 }
+            }
+
+            if !buscando, resultados.isEmpty, delDiario.isEmpty, texto.nilSiVacio != nil {
+                if fallo { Text("Sin conexión. Puedes añadir el sitio a mano.", bundle: .module) }
+                else { Text("Prueba con otro nombre o añádelo a mano.", bundle: .module) }
             }
 
             if !resultados.isEmpty {
@@ -76,7 +109,7 @@ public struct ElegirSitioView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.ricoFondo)
-        .overlay { estado }
+
         .navigationTitle(Text("¿Dónde fue?", bundle: .module))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
@@ -100,7 +133,7 @@ public struct ElegirSitioView: View {
                     .font(.rico(.subheadline, peso: .semibold))
                     .foregroundStyle(Color.ricoSecundario)
             }
-            Text("Busca el restaurante donde pagaste. La próxima vez Rico lo reconocerá solo.", bundle: .module)
+            Text("Elige el restaurante o escribe su nombre.", bundle: .module)
                 .font(.rico(.footnote, peso: .semibold))
                 .foregroundStyle(Color.ricoSecundario)
                 .padding(.top, 4)
@@ -122,23 +155,6 @@ public struct ElegirSitioView: View {
         }
         .frame(maxWidth: .infinity, minHeight: Medidas.toqueMinimo, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var estado: some View {
-        if fallo, resultados.isEmpty, delDiario.isEmpty {
-            EstadoVacio(
-                simbolo: "wifi.exclamationmark",
-                titulo: Text("No se pudo buscar", bundle: .module),
-                texto: Text("Comprueba la conexión y vuelve a intentarlo.", bundle: .module)
-            )
-        } else if !buscando, resultados.isEmpty, delDiario.isEmpty, texto.nilSiVacio != nil {
-            EstadoVacio(
-                simbolo: "mappin.slash",
-                titulo: Text("No aparece", bundle: .module),
-                texto: Text("Prueba con otro nombre o solo una parte.", bundle: .module)
-            )
-        }
     }
 
     /// Restaurantes del diario cuyo nombre contiene lo escrito.
@@ -189,8 +205,4 @@ public struct ElegirSitioView: View {
         }
     }
 
-    private static func textoInicial(_ visita: Visita) -> String {
-        guard let limpio = visita.pago?.comercioLimpio, !limpio.isEmpty else { return "" }
-        return limpio.capitalized
-    }
 }

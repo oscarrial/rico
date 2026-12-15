@@ -26,6 +26,7 @@ public final class AperturaVisita {
     public static let compartida = AperturaVisita()
 
     public var pendiente: UUID?
+    public var nueva = false
 
     public init() {}
 
@@ -45,91 +46,72 @@ public final class NotificadorLocal: Notificador {
     nonisolated static let accionValorar = "RICO_VALORAR_ACCION"
     nonisolated static let claveEnlace = "enlace"
 
+    nonisolated static let accionAplazar = "RICO_MAS_TARDE"
+    nonisolated static let categoriaFinal = "RICO_RECORDATORIO"
+    private static var generacion = UUID()
+    private let perfil = NotificadorLocal.generacion
+
     public init() {}
 
-    /// Registra la acción «Valorar» de los avisos. Se llama al arrancar la app.
-    public static func registrarCategorias() {
-        let valorar = UNNotificationAction(
-            identifier: Self.accionValorar,
-            title: String(localized: "Valorar", bundle: .module),
-            options: [.foreground]
-        )
-        let grupo = UNNotificationCategory(identifier: Self.categoria, actions: [valorar], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([grupo])
+    public static func cerrarPerfil() {
+        generacion = UUID()
+        let centro = UNUserNotificationCenter.current()
+        centro.removeAllPendingNotificationRequests()
+        centro.removeAllDeliveredNotifications()
+        AperturaVisita.compartida.nueva = false
+        DiagnosticoAtajo.limpiar()
     }
 
-    public func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe, retraso: TimeInterval) async {
-        guard await PermisoNotificaciones.estadoActual().permiteAvisos else {
-            Registro.captura.notice("Sin permiso de notificaciones: no se programa el aviso")
-            return
-        }
-        let contenido = UNMutableNotificationContent()
-        if let sitio {
-            contenido.title = String(localized: "¿Qué tal en \(sitio)?", bundle: .module)
-            contenido.body = String(localized: "Valora tu visita", bundle: .module)
-        } else {
-            contenido.title = String(localized: "¿Qué tal estuvo?", bundle: .module)
-            contenido.body = String(localized: "Dinos dónde pagaste \(importe.textoMoneda) y valora tu visita", bundle: .module)
-        }
-        contenido.sound = .default
-        contenido.categoryIdentifier = Self.categoria
-        contenido.threadIdentifier = "rico.valorar"
-        contenido.userInfo = [Self.claveEnlace: EnlaceVisita.url(visitaID).absoluteString]
+    public static func registrarCategorias() {
+        let valorar = UNNotificationAction(
+            identifier: accionValorar,
+            title: String(localized: "Valorar", bundle: .module),
+            options: [.foreground, .authenticationRequired]
+        )
+        let aplazar = UNNotificationAction(
+            identifier: accionAplazar,
+            title: String(localized: "Más tarde", bundle: .module),
+            options: [.authenticationRequired]
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: categoria, actions: [valorar, aplazar], intentIdentifiers: []),
+            UNNotificationCategory(identifier: categoriaFinal, actions: [valorar], intentIdentifiers: [])
+        ])
+    }
 
-        let disparador = UNTimeIntervalNotificationTrigger(timeInterval: max(1, retraso), repeats: false)
-        let peticion = UNNotificationRequest(identifier: visitaID.uuidString, content: contenido, trigger: disparador)
-        do {
-            try await UNUserNotificationCenter.current().add(peticion)
-        } catch {
-            Registro.captura.error("No se pudo programar el aviso: \(String(describing: error), privacy: .public)")
-        }
+    public func programarValoracion(visitaID: UUID, sitio: String?, importe: Importe?, retraso: TimeInterval) async {
+        await programar(visitaID, retraso: retraso)
     }
 
     public func programarEstancia(visitaID: UUID, sitio: String, desde: Date, hasta: Date) async {
-        guard await PermisoNotificaciones.estadoActual().permiteAvisos else { return }
+        await programar(visitaID, retraso: 5 * 60)
+    }
+
+    /// El detalle se consulta en SwiftData después de desbloquear el teléfono.
+    public static func contenidoVisita(_ id: UUID, aplazada: Bool = false) -> UNMutableNotificationContent {
         let contenido = UNMutableNotificationContent()
-        contenido.title = String(localized: "¿Has comido en \(sitio)?", bundle: .module)
-        // iOS entrega las visitas por tandas y a veces tarde: la hora deja claro de qué rato se habla.
-        let inicio = desde.formatted(date: .omitted, time: .shortened)
-        let fin = hasta.formatted(date: .omitted, time: .shortened)
-        contenido.body = String(localized: "Estuviste de \(inicio) a \(fin) por allí. Valóralo o, si no comiste ahí, descártalo y no volveremos a preguntar por ese sitio.", bundle: .module)
+        contenido.title = String(localized: "¿Qué tal la comida?", bundle: .module)
+        contenido.body = String(localized: "Toca para puntuar tu visita.", bundle: .module)
         contenido.sound = .default
-        contenido.categoryIdentifier = Self.categoria
+        contenido.categoryIdentifier = aplazada ? categoriaFinal : categoria
         contenido.threadIdentifier = "rico.valorar"
-        contenido.userInfo = [Self.claveEnlace: EnlaceVisita.url(visitaID).absoluteString]
-        // iOS entrega la estancia al salir del sitio: se avisa casi enseguida.
+        contenido.userInfo = [claveEnlace: EnlaceVisita.url(id).absoluteString]
+        return contenido
+    }
+
+    func programar(_ id: UUID, retraso: TimeInterval, aplazada: Bool = false) async {
+        guard await PermisoNotificaciones.estadoActual().permiteAvisos, perfil == Self.generacion else { return }
         let peticion = UNNotificationRequest(
-            identifier: visitaID.uuidString,
-            content: contenido,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5 * 60, repeats: false)
+            identifier: id.uuidString,
+            content: Self.contenidoVisita(id, aplazada: aplazada),
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, retraso), repeats: false)
         )
         do {
             try await UNUserNotificationCenter.current().add(peticion)
+            if perfil != Self.generacion { cancelar(visitaID: id) }
         } catch {
-            Registro.captura.error("No se pudo programar el aviso de estancia: \(String(describing: error), privacy: .public)")
+            Registro.captura.error("No se pudo programar el aviso de visita")
         }
-    }
-
-    /// Un pago en un restaurante llegó cuando el plan gratis ya había usado su captura del mes.
-    /// Solo se avisa una vez al mes, para invitar a Premium sin agobiar.
-    public func avisarLimiteGratis(fecha: Date = .now, preferencias: UserDefaults = .standard) async {
-        let mes = fecha.formatted(.iso8601.year().month())
-        let clave = "captura.avisoLimite"
-        guard preferencias.string(forKey: clave) != mes else { return }
-        guard await PermisoNotificaciones.estadoActual().permiteAvisos else { return }
-        preferencias.set(mes, forKey: clave)
-
-        let contenido = UNMutableNotificationContent()
-        contenido.title = String(localized: "Ya has usado tu captura gratis del mes", bundle: .module)
-        contenido.body = String(localized: "Con Rico Premium, cada pago en un restaurante se guarda solo. Puedes apuntar esta visita a mano.", bundle: .module)
-        contenido.sound = .default
-        contenido.threadIdentifier = "rico.premium"
-        let peticion = UNNotificationRequest(
-            identifier: "rico.limite.\(mes)",
-            content: contenido,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)
-        )
-        try? await UNUserNotificationCenter.current().add(peticion)
     }
 
     /// Aviso de muestra para comprobar que llegan, desde la guía de captura.
@@ -166,16 +148,18 @@ public final class DelegadoNotificaciones: NSObject, UNUserNotificationCenterDel
 
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        let texto = response.notification.request.content.userInfo[NotificadorLocal.claveEnlace] as? String
-        if let texto, let url = URL(string: texto) {
-            Task { @MainActor in
-                AperturaVisita.compartida.abrir(url)
-            }
+        didReceive response: UNNotificationResponse
+    ) async {
+        let contenido = response.notification.request.content
+        guard let texto = contenido.userInfo[NotificadorLocal.claveEnlace] as? String,
+              let url = URL(string: texto), let id = EnlaceVisita.visita(de: url)
+        else { return }
+        if response.actionIdentifier == NotificadorLocal.accionAplazar {
+            await NotificadorLocal().programar(id, retraso: 60 * 60, aplazada: true)
+        } else if response.actionIdentifier == NotificadorLocal.accionValorar
+                    || response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            await MainActor.run { AperturaVisita.compartida.pendiente = id }
         }
-        completionHandler()
     }
 
     public nonisolated func userNotificationCenter(

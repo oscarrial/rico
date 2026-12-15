@@ -12,7 +12,8 @@ public enum ClasificadorComercio {
         "renfe", "parking", "aparcamiento", "cabify", "bolt", "autopista", "peaje",
         // Tiendas y servicios
         "farmacia", "zara", "primark", "ikea", "decathlon", "mediamarkt", "amazon", "apple",
-        "fnac", "leroy", "druni", "primor", "estanco", "lavanderia", "gimnasio", "taxi"
+        "fnac", "leroy", "druni", "primor", "estanco", "lavanderia", "gimnasio", "taxi",
+        "moda", "ropa", "calzado", "zapateria", "boutique", "peluqueria", "ferreteria"
     ]
 
     static let frases: [String] = [
@@ -24,5 +25,21 @@ public enum ClasificadorComercio {
         let tokens = LimpiadorComercio.tokens(limpio)
         if tokens.contains(where: palabras.contains) { return true }
         return frases.contains { limpio.contains($0) }
+    }
+
+    public static func tieneNombreDistintivo(_ limpio: String) -> Bool {
+        LimpiadorComercio.tokens(limpio).contains {
+            $0.count >= 3 && !LimpiadorComercio.pasarelas.contains($0)
+                && !LimpiadorComercio.genericas.contains($0)
+                && !["servicios", "pago", "grupo", "comercio", "tarjeta"].contains($0)
+        }
+    }
+
+    public static func pareceComida(_ nombre: String) -> Bool {
+        let texto = nombre.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES")).lowercased()
+        let tipos = LimpiadorComercio.genericas.union([
+            "taberna", "pizzeria", "bistro", "meson", "asador", "hamburgueseria", "sushi", "tapas", "marisqueria"
+        ])
+        return texto.split(whereSeparator: { !$0.isLetter }).contains { tipos.contains(String($0)) }
     }
 }

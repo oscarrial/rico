@@ -52,7 +52,7 @@ public final class UbicacionCoreLocation: ProveedorUbicacion {
     /// - Parameters:
     ///   - limite: tiempo máximo esperando una lectura nueva.
     ///   - antiguedadMaxima: una lectura guardada más reciente que esto se usa sin esperar.
-    public init(limite: Duration = .seconds(4), antiguedadMaxima: TimeInterval = 10 * 60) {
+    public init(limite: Duration = .seconds(4), antiguedadMaxima: TimeInterval = 60) {
         self.limite = limite
         self.antiguedadMaxima = antiguedadMaxima
     }
@@ -63,23 +63,29 @@ public final class UbicacionCoreLocation: ProveedorUbicacion {
         case .authorizedWhenInUse, .authorizedAlways: break
         default: return nil
         }
-        if let ultima = gestor.location, abs(ultima.timestamp.timeIntervalSinceNow) < antiguedadMaxima {
-            return Coordenada(latitud: ultima.coordinate.latitude, longitud: ultima.coordinate.longitude)
+        if let ultima = gestor.location, let posicion = Self.validar(ultima, antiguedad: antiguedadMaxima) {
+            return posicion
         }
-        return await Self.primeraLectura(limite: limite)
+        return await Self.primeraLectura(limite: limite, antiguedad: antiguedadMaxima)
     }
 
-    nonisolated private static func primeraLectura(limite: Duration) async -> Coordenada? {
+    nonisolated private static func validar(_ lectura: CLLocation, antiguedad: TimeInterval) -> Coordenada? {
+        let posicion = Coordenada(latitud: lectura.coordinate.latitude, longitud: lectura.coordinate.longitude,
+                                  fecha: lectura.timestamp, precisionMetros: lectura.horizontalAccuracy)
+        return posicion.valida(en: .now, antiguedadMaxima: antiguedad) ? posicion : nil
+    }
+
+    nonisolated private static func primeraLectura(limite: Duration, antiguedad: TimeInterval) async -> Coordenada? {
         await withTaskGroup(of: Coordenada?.self) { grupo in
             grupo.addTask {
                 do {
                     for try await lectura in CLLocationUpdate.liveUpdates() {
-                        if let lugar = lectura.location {
-                            return Coordenada(latitud: lugar.coordinate.latitude, longitud: lugar.coordinate.longitude)
+                        if let lugar = lectura.location, let posicion = validar(lugar, antiguedad: antiguedad) {
+                            return posicion
                         }
                     }
                 } catch {
-                    Registro.captura.notice("Sin ubicación: \(String(describing: error), privacy: .public)")
+                    Registro.captura.notice("No se pudo obtener una ubicación reciente")
                 }
                 return nil
             }

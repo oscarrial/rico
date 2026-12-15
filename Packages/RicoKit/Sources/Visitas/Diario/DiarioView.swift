@@ -37,12 +37,10 @@ public struct DiarioView<Cabecera: View>: View {
                         TituloSeccion(Text(seccion.titulo))
                             .padding(.top, 8)
                         ForEach(seccion.visitas) { visita in
-                            if let restaurante = visita.restaurante {
-                                NavigationLink(value: restaurante) {
-                                    TarjetaVisitaView(visita: visita)
-                                }
-                                .buttonStyle(.plain)
+                            NavigationLink(value: visita.id) {
+                                TarjetaVisitaView(visita: visita, busqueda: busqueda)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -75,7 +73,7 @@ public struct DiarioView<Cabecera: View>: View {
                     VStack(alignment: .leading, spacing: 10) {
                         CampoBusqueda(
                             texto: $busqueda,
-                            ejemplo: Text("Sitio, ciudad o plato", bundle: .module)
+                            ejemplo: Text("Sitio, ciudad, plato o nota", bundle: .module)
                         )
                         if busqueda.isEmpty {
                             cabecera
@@ -85,6 +83,9 @@ public struct DiarioView<Cabecera: View>: View {
             )
             .navigationDestination(for: Restaurante.self) { restaurante in
                 FichaRestauranteView(restaurante: restaurante)
+            }
+            .navigationDestination(for: UUID.self) { id in
+                LecturaVisitaView(visitaID: id, mostrarRestaurante: true)
             }
             .sheet(isPresented: $mostrandoAlta) {
                 AltaManualView()
@@ -119,51 +120,49 @@ public extension DiarioView where Cabecera == EmptyView {
 /// Tarjeta de una visita en el diario.
 struct TarjetaVisitaView: View {
     let visita: Visita
+    let busqueda: String
+    @Environment(\.dynamicTypeSize) private var tamano
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ImagenVisita(miniatura: visita.fotosOrdenadas.first?.miniatura, semilla: (visita.restaurante?.id ?? visita.id).semilla)
-                .frame(height: 120)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .overlay(alignment: .bottomLeading) {
-                    if let plato = visita.platosOrdenados.first(where: { $0.valoracion == .encanto }) ?? visita.platosOrdenados.first {
-                        Text(plato.nombre)
-                            .font(.rico(.caption, peso: .heavy))
-                            .foregroundStyle(Color.ricoTinta)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.ricoSuperficie, in: Capsule())
-                            .padding(10)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    Text(FormatoFecha.corta(visita.fecha))
-                        .font(.rico(.caption, peso: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.65), in: Capsule())
-                        .padding(10)
-                }
+            if let foto = visita.fotosOrdenadas.first?.miniatura {
+                ImagenVisita(miniatura: foto, semilla: visita.id.semilla)
+                    .frame(height: 120)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+            }
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(visita.restaurante?.nombre ?? "")
+            VStack(alignment: .leading, spacing: 8) {
+                let fila = tamano.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                fila {
+                    Text(visita.restaurante?.nombre ?? String(localized: "Visita", bundle: .module))
                         .font(.rico(.headline, peso: .heavy))
                         .foregroundStyle(Color.ricoTinta)
-                    Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let estrellas = visita.estrellas {
                         NotaCompacta(nota: estrellas)
                             .foregroundStyle(Color.ricoTinta)
                     }
                 }
-                HStack(spacing: 8) {
-                    if let detalle {
-                        Text(detalle)
-                            .font(.rico(.footnote, peso: .semibold))
-                            .foregroundStyle(Color.ricoSecundario)
+                if let plato = AgrupadorDiario.platoDestacado(visita, busqueda: busqueda) {
+                    fila {
+                        Text(plato.nombre)
+                            .font(.rico(.subheadline, peso: .semibold))
+                            .foregroundStyle(Color.ricoTinta)
+                        if let valoracion = plato.valoracion { EtiquetaValoracion(valoracion: valoracion) }
                     }
+                } else if let nota = visita.resena?.nilSiVacio {
+                    Text(AgrupadorDiario.fragmento(nota, busqueda: busqueda))
+                        .font(.rico(.subheadline, peso: .semibold))
+                        .foregroundStyle(Color.ricoTinta)
+                        .lineLimit(busqueda.recortado.isEmpty && !tamano.isAccessibilitySize ? 2 : nil)
+                }
+                fila {
+                    Text(detalle)
+                        .font(.rico(.footnote, peso: .semibold))
+                        .foregroundStyle(Color.ricoSecundario)
                     if let volveria = visita.volveria, volveria != .quiza {
                         PastillaVolveria(volveria: volveria)
                     }
@@ -176,13 +175,13 @@ struct TarjetaVisitaView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var detalle: String? {
-        var partes: [String] = []
+    private var detalle: String {
+        var partes = [FormatoFecha.corta(visita.fecha)]
         if let ciudad = visita.restaurante?.ciudad { partes.append(ciudad) }
-        if let porPersona = visita.importePorPersona {
-            partes.append(String(localized: "\(porPersona.textoMoneda) por persona", bundle: .module))
+        if let importe = visita.importe {
+            partes.append(String(localized: "Pagaste \(importe.textoMoneda)", bundle: .module))
         }
-        return partes.isEmpty ? nil : partes.joined(separator: " · ")
+        return partes.joined(separator: " · ")
     }
 }
 
@@ -202,7 +201,8 @@ struct PastillaVolveria: View {
     private var texto: Text {
         switch volveria {
         case .no: Text("No volvería", bundle: .module)
-        default: Text("Volvería", bundle: .module)
+        case .quiza: Text("Quizá volvería", bundle: .module)
+        case .si: Text("Volvería", bundle: .module)
         }
     }
 }

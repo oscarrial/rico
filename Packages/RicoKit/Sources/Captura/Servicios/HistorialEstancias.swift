@@ -1,57 +1,99 @@
+import CryptoKit
 import Foundation
 import Modelos
 import RicoCore
 
-/// Lo que la detección por ubicación recuerda de una estancia a otra: dónde has dormido estos
-/// días (para no preguntar por el bar de debajo del hotel) y los sitios por los que dijiste que
-/// no habías comido. Se queda en el iPhone (UserDefaults) y no se sincroniza.
+/// Datos de corta duración privados del dispositivo, aislados por perfil.
 public struct HistorialEstancias {
-    static let claveNoches = "estancias.noches"
-    static let claveSilenciados = "estancias.silenciados"
-    /// Cuánto se recuerdan los sitios donde se ha dormido.
-    static let memoriaNoches: TimeInterval = 30 * 24 * 3600
-    /// Tope de noches guardadas, para que no crezca sin límite.
-    static let maximoNoches = 60
-
     private let preferencias: UserDefaults
+    private let base: String
 
-    public init(preferencias: UserDefaults = .standard) {
+    public init(preferencias: UserDefaults = .standard, perfil: String? = nil) {
         self.preferencias = preferencias
+        base = "estancias.\(perfil ?? preferencias.string(forKey: "estancias.perfil") ?? "local")."
     }
 
-    /// Sitios donde se ha dormido en el último mes.
-    public func noches(ahora: Date = .now) -> [LugarDormido] {
-        guard
-            let datos = preferencias.data(forKey: Self.claveNoches),
-            let guardadas = try? JSONDecoder().decode([LugarDormido].self, from: datos)
-        else { return [] }
-        return guardadas.filter { ahora.timeIntervalSince($0.fecha) < Self.memoriaNoches }
+    private func leer<T: Codable>(_ tipo: T.Type, _ clave: String) -> [T] {
+        guard let datos = preferencias.data(forKey: base + clave) else { return [] }
+        return (try? JSONDecoder().decode([T].self, from: datos)) ?? []
     }
 
-    public func anotarNoche(_ lugar: LugarDormido) {
-        var todas = noches(ahora: lugar.fecha)
-        todas.append(lugar)
-        let recientes = Array(todas.suffix(Self.maximoNoches))
-        if let datos = try? JSONEncoder().encode(recientes) {
-            preferencias.set(datos, forKey: Self.claveNoches)
+    private func guardar<T: Codable>(_ datos: [T], _ clave: String) {
+        preferencias.set(try? JSONEncoder().encode(datos), forKey: base + clave)
+    }
+
+    public func borrar() {
+        for clave in ["noches", "silenciados", "descartes", "clave"] {
+            preferencias.removeObject(forKey: base + clave)
         }
     }
 
-    /// Ids de Apple Maps (o el id sintético de `LugarEncontrado`) por los que no se vuelve a preguntar.
+    public func noches(ahora: Date = .now) -> [LugarDormido] {
+        let todas = leer(LugarDormido.self, "noches")
+        let recientes = todas.filter { ahora.timeIntervalSince($0.fecha) < 30 * 86400 }
+        if recientes.count != todas.count { guardar(recientes, "noches") }
+        return recientes
+    }
+
+    /// Basta con una zona aproximada de unos cien metros.
+    public func anotarNoche(_ lugar: LugarDormido) {
+        var todas = noches(ahora: lugar.fecha)
+        todas.append(LugarDormido(
+            latitud: (lugar.latitud * 1000).rounded() / 1000,
+            longitud: (lugar.longitud * 1000).rounded() / 1000,
+            fecha: Calendar.current.startOfDay(for: lugar.fecha)
+        ))
+        guardar(Array(todas.suffix(30)), "noches")
+    }
+
     public var silenciados: Set<String> {
-        Set(preferencias.stringArray(forKey: Self.claveSilenciados) ?? [])
+        Set(preferencias.stringArray(forKey: base + "silenciados") ?? [])
     }
 
     public func silenciar(_ id: String) {
-        var todos = silenciados
-        todos.insert(id)
-        preferencias.set(Array(todos), forKey: Self.claveSilenciados)
+        preferencias.set(Array(silenciados.union([id])), forKey: base + "silenciados")
     }
 
-    /// El mismo id que tenía el sitio de Apple Maps del que salió el restaurante (`LugarEncontrado.id`).
     public static func idLugar(de restaurante: Restaurante) -> String? {
         if let mapItemID = restaurante.mapItemID { return mapItemID }
         guard let latitud = restaurante.latitud, let longitud = restaurante.longitud else { return nil }
         return "\(restaurante.nombre)|\(latitud)|\(longitud)"
+    }
+
+    private struct Descarte: Codable {
+        let huella: Data
+        let fecha: Date
+        let creado: Date
+    }
+
+    /// La segunda señal puede llegar tras haber descartado la primera. No retenemos el pago.
+    private func huella(_ texto: String) -> Data {
+        let clave: Data
+        if let guardada = preferencias.data(forKey: base + "clave") {
+            clave = guardada
+        } else {
+            clave = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            preferencias.set(clave, forKey: base + "clave")
+        }
+        return Data(HMAC<SHA256>.authenticationCode(for: Data(texto.utf8), using: SymmetricKey(data: clave)))
+    }
+
+    private func descartes() -> [Descarte] {
+        let todos = leer(Descarte.self, "descartes")
+        let recientes = todos.filter { Date().timeIntervalSince($0.creado) < 86400 }
+        if todos.count != recientes.count { guardar(recientes, "descartes") }
+        return recientes
+    }
+
+    func descartar(_ claves: Set<String>, fecha: Date) {
+        let nuevos = claves.map { Descarte(huella: huella($0), fecha: fecha, creado: .now) }
+        guardar(Array((descartes() + nuevos).suffix(64)), "descartes")
+    }
+
+    func yaDescartado(_ claves: Set<String>, desde: Date, hasta: Date) -> Bool {
+        let registros = descartes()
+        guard !registros.isEmpty else { return false }
+        let huellas = Set(claves.map { huella($0) })
+        return registros.contains { desde <= $0.fecha && $0.fecha <= hasta && huellas.contains($0.huella) }
     }
 }

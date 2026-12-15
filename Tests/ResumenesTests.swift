@@ -32,6 +32,7 @@ struct ResumenesTests {
         let modelo = FichaRapidaModelo(lugar: grelo, fecha: fecha)
         modelo.estrellas = estrellas
         modelo.importeTexto = importe
+        modelo.pagueTodo = false
         modelo.platos = platos
         return try modelo.guardar(en: contexto)
     }
@@ -54,6 +55,19 @@ struct ResumenesTests {
 
         #expect(AgrupadorDiario.filtrar([v], busqueda: "pulpo").count == 1)
         #expect(AgrupadorDiario.filtrar([v], busqueda: "zzz").isEmpty)
+    }
+
+    @Test func encuentraElPlatoBuscadoAunqueHayaOtroFavorito() throws {
+        let entrada = try visita(fecha: fecha(10, 5), platos: [
+            BorradorPlato(nombre: "Pulpo á feira", valoracion: .encanto),
+            BorradorPlato(nombre: "Filloas", valoracion: .encanto)
+        ])
+        entrada.resena = String(repeating: "Una nota larga. ", count: 15) + "Pídelas para compartir"
+        #expect(AgrupadorDiario.platoDestacado(entrada, busqueda: "")?.nombre == "Pulpo á feira")
+        #expect(AgrupadorDiario.platoDestacado(entrada, busqueda: " filloas ")?.nombre == "Filloas")
+        #expect(AgrupadorDiario.platoDestacado(entrada, busqueda: "compartir") == nil)
+        let nota = try #require(entrada.resena)
+        #expect(AgrupadorDiario.fragmento(nota, busqueda: "compartir").contains("Pídelas para compartir"))
     }
 
     @Test func notaYGastoMedio() throws {

@@ -1,6 +1,25 @@
 import SwiftUI
 import RicoCore
 
+/// El contorno deja ver la estrella aun sin relleno o con poco contraste del miel.
+private struct EstrellaRico: View {
+    let relleno: Double
+    let tamano: CGFloat
+
+    var body: some View {
+        ZStack {
+            if relleno > 0 {
+                Image(systemName: relleno == 1 ? "star.fill" : "star.leadinghalf.filled")
+                    .foregroundStyle(Color.ricoEstrella)
+            }
+            Image(systemName: "star")
+                .foregroundStyle(Color.ricoSecundario)
+        }
+        .font(.system(size: tamano, weight: .medium))
+        .accessibilityHidden(true)
+    }
+}
+
 /// Nota de solo lectura con medias estrellas.
 public struct EstrellasView: View {
     let nota: Double
@@ -14,22 +33,13 @@ public struct EstrellasView: View {
     public var body: some View {
         HStack(spacing: tamano * 0.12) {
             ForEach(1...5, id: \.self) { n in
-                Image(systemName: simbolo(n))
-                    .font(.system(size: tamano))
-                    .foregroundStyle(Estrellas.relleno(estrella: n, nota: nota) > 0 ? Color.ricoEstrella : Color.ricoEstrellaVacia)
+                EstrellaRico(relleno: Estrellas.relleno(estrella: n, nota: nota), tamano: tamano)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(NotaTexto.texto(nota)) de 5 estrellas", bundle: .module))
     }
 
-    private func simbolo(_ n: Int) -> String {
-        switch Estrellas.relleno(estrella: n, nota: nota) {
-        case 1: "star.fill"
-        case 0.5: "star.leadinghalf.filled"
-        default: "star.fill"
-        }
-    }
 }
 
 /// Nota compacta «★ 4,5».
@@ -42,9 +52,7 @@ public struct NotaCompacta: View {
 
     public var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "star.fill")
-                .foregroundStyle(Color.ricoEstrella)
-                .accessibilityHidden(true)
+            EstrellaRico(relleno: 1, tamano: 15)
             Text(NotaTexto.texto(nota))
         }
         .font(.rico(.subheadline, peso: .heavy))
@@ -70,9 +78,7 @@ public struct SelectorEstrellas: View {
                 Button {
                     nota = Estrellas.alTocar(estrella: n, actual: nota)
                 } label: {
-                    Image(systemName: simbolo(n))
-                        .font(.system(size: tamano))
-                        .foregroundStyle(Estrellas.relleno(estrella: n, nota: nota) > 0 ? Color.ricoEstrella : Color.ricoEstrellaVacia)
+                    EstrellaRico(relleno: Estrellas.relleno(estrella: n, nota: nota), tamano: tamano)
                         .frame(minWidth: Medidas.toqueMinimo, minHeight: Medidas.toqueMinimo)
                         .contentShape(Rectangle())
                 }
@@ -88,15 +94,12 @@ public struct SelectorEstrellas: View {
         .accessibilityAdjustableAction { direccion in
             switch direccion {
             case .increment: nota = min(Estrellas.maximo, max(Estrellas.minimo, nota + 0.5))
-            case .decrement: nota = max(Estrellas.minimo, nota - 0.5)
+            case .decrement: nota = max(0, nota - 0.5)
             @unknown default: break
             }
         }
     }
 
-    private func simbolo(_ n: Int) -> String {
-        Estrellas.relleno(estrella: n, nota: nota) == 0.5 ? "star.leadinghalf.filled" : "star.fill"
-    }
 }
 
 public enum NotaTexto {

@@ -41,6 +41,8 @@ public final class Restaurante {
 
 @Model
 public final class Visita {
+    /// Alternativas del buscador guardadas únicamente en este dispositivo.
+    public var sugerenciasLocales: Data?
     public var id: UUID = UUID()
     public var fecha: Date = Date()
     public var estadoRaw: String = EstadoVisita.borrador.rawValue

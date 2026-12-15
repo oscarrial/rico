@@ -36,7 +36,7 @@ public struct ProductoPremium: Identifiable, Hashable, Sendable {
         self.precioTexto = precioTexto
         self.precio = precio
         self.formatoPrecio = formatoPrecio
-        self.diasPrueba = diasPrueba
+        self.diasPrueba = diasPrueba.flatMap { $0 > 0 ? $0 : nil }
     }
 
     /// Lo que sale al mes, con el formato de la tienda («1,67 €»).

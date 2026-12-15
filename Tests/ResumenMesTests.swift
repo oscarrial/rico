@@ -39,6 +39,7 @@ struct ResumenMesTests {
         #expect(resumible.valorada)
         #expect(resumible.estrellas == 4.5)
         #expect(resumible.importe == Importe(centimos: 4800, divisa: "EUR"))
+        #expect(resumible.importePorPersona == nil)
         #expect(resumible.restaurante == "Taberna O Grelo")
         #expect(resumible.restauranteID == visita.restaurante?.id)
         #expect(resumible.ciudad == "Vigo")
@@ -63,6 +64,8 @@ struct ResumenMesTests {
         )
 
         #expect(resumen.cifras.visitas == 1)
+        #expect(resumen.cifras.conImporte == 1)
+        #expect(resumen.cifras.conReparto == 0)
         #expect(resumen.cifras.gasto?.centimos == 3000)
     }
 }

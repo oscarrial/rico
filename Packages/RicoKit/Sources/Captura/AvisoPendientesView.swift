@@ -9,6 +9,8 @@ public struct AvisoPendientesView: View {
     @Query(filter: #Predicate<Visita> { $0.estadoRaw == "borrador" })
     private var pendientes: [Visita]
 
+    @AppStorage("rico.ocultarGuia") private var ocultarGuia = false
+    @Query(filter: #Predicate<Visita> { $0.estadoRaw == "valorada" }) private var valoradas: [Visita]
     @State private var mostrandoBandeja = false
 
     public init() {}
@@ -18,7 +20,11 @@ public struct AvisoPendientesView: View {
         // si desapareciera, la hoja se cerraría de golpe.
         if !pendientes.isEmpty || mostrandoBandeja {
             Button {
-                mostrandoBandeja = true
+                if pendientes.count == 1, let visita = pendientes.first {
+                    AperturaVisita.compartida.pendiente = visita.id
+                } else {
+                    mostrandoBandeja = true
+                }
             } label: {
                 tarjeta
             }
@@ -26,6 +32,23 @@ public struct AvisoPendientesView: View {
             .sheet(isPresented: $mostrandoBandeja) {
                 BandejaPendientesView()
             }
+        } else if !ocultarGuia, !valoradas.isEmpty {
+            HStack {
+                NavigationLink {
+                    GuiaAtajoView()
+                } label: {
+                    Label { Text("Recordarme mis comidas", bundle: .module) } icon: { Image(systemName: "bell") }
+                        .font(.rico(.subheadline, peso: .heavy))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                Button { ocultarGuia = true } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Text("Ocultar sugerencia", bundle: .module))
+            }
+            .padding(.leading, 14)
+            .foregroundStyle(Color.ricoTomateTexto)
+            .background(Color.ricoTomateSuave, in: RoundedRectangle(cornerRadius: Medidas.radioTarjeta))
         }
     }
 

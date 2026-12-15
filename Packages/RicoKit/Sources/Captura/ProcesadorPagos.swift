@@ -3,39 +3,25 @@ import SwiftData
 import Modelos
 import RicoCore
 
-/// Qué pasó con un pago recibido del atajo.
 public enum ResultadoCaptura: Sendable, Equatable {
-    /// Restaurante reconocido: hay una visita en borrador lista para valorar.
     case asignado(visita: UUID)
-    /// Hay un sitio probable, pero el usuario tiene que confirmarlo.
     case propuesto(visita: UUID)
-    /// No se sabe dónde fue: espera en la bandeja.
     case pendiente(visita: UUID)
-    /// Súper, gasolinera, tienda…
     case descartado
-    /// El mismo pago llegó dos veces.
     case duplicado
-    /// Importe por debajo del mínimo o tarjeta no vigilada.
     case ignorado
-    /// No se pudo leer el importe o guardar el pago.
     case fallido
-    /// Era un restaurante, pero el plan gratis ya usó su captura de este mes.
-    case limiteGratis
 
     public var visita: UUID? {
         switch self {
         case let .asignado(id), let .propuesto(id), let .pendiente(id): id
-        case .descartado, .duplicado, .ignorado, .fallido, .limiteGratis: nil
+        case .descartado, .duplicado, .ignorado, .fallido: nil
         }
     }
 }
 
-/// Recibe un pago del atajo de Apple Pay y lo convierte en una visita por valorar.
-///
-/// 1. Lee el importe («48,00 €») y filtra repetidos, importes pequeños y comercios que no son restauración.
-/// 2. Busca el sitio: nombres que el usuario ya corrigió, restaurantes del diario y, si hay ubicación,
-///    Apple Maps alrededor.
-/// 3. Crea una visita en borrador con el importe y programa el aviso para valorarla.
+/// Las dos rutas vuelven a consultar SwiftData tras la última suspensión. La decisión
+/// y el guardado se ejecutan juntos en el actor principal, sin esperas intermedias.
 @MainActor
 public final class ProcesadorPagos {
     private let contexto: ModelContext
@@ -45,13 +31,11 @@ public final class ProcesadorPagos {
     private let filtro: FiltroPagos
     private let emparejador: Emparejador
     private let ahora: () -> Date
+    private let historial: HistorialEstancias
+    private let sigueActivo: @MainActor () -> Bool
 
-    /// Tiempo entre el pago y el aviso para valorar.
-    public var retrasoAviso: TimeInterval = 20 * 60
-    /// Radio de búsqueda en Apple Maps alrededor del pago.
-    public var radioBusqueda: Double = 300
-    /// Visitas por pago que se pueden crear al mes; `nil` es sin límite (Premium).
-    public var limiteMensual: Int?
+    public var retrasoAviso: TimeInterval = 3 * 60
+    public var radioBusqueda: Double = 150
 
     public init(
         contexto: ModelContext,
@@ -60,7 +44,9 @@ public final class ProcesadorPagos {
         notificador: (any Notificador)? = nil,
         filtro: FiltroPagos = FiltroPagos(),
         emparejador: Emparejador = Emparejador(),
-        ahora: @escaping () -> Date = { .now }
+        ahora: @escaping () -> Date = { .now },
+        historial: HistorialEstancias = HistorialEstancias(),
+        sigueActivo: @escaping @MainActor () -> Bool = { true }
     ) {
         self.contexto = contexto
         self.buscador = buscador
@@ -69,229 +55,199 @@ public final class ProcesadorPagos {
         self.filtro = filtro
         self.emparejador = emparejador
         self.ahora = ahora
+        self.historial = historial
+        self.sigueActivo = sigueActivo
     }
 
-    /// Nunca lanza: los fallos se registran y devuelven `.fallido`.
     @discardableResult
-    public func procesar(comercio: String, importe textoImporte: String, tarjeta: String? = nil) async -> ResultadoCaptura {
-        let comercio = comercio.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !comercio.isEmpty else {
-            Registro.captura.error("Pago sin comercio")
-            return .fallido
-        }
-        guard let importe = Self.leerImporte(textoImporte) else {
-            Registro.captura.error("Importe ilegible: \(textoImporte, privacy: .private)")
-            return .fallido
-        }
-        let tarjeta = tarjeta?.trimmingCharacters(in: .whitespacesAndNewlines).nilSiVacio
-        let fecha = ahora()
+    public func procesar(comercio: String?, importe texto: String?, tarjeta: String? = nil) async -> ResultadoCaptura {
+        guard sigueActivo(), let comercio, comercio.count <= 200 else { return .ignorado }
+        let limpio = LimpiadorComercio.limpiar(comercio)
+        guard !FiltroSitios.pareceTienda(comercio) else { return .descartado }
+        guard ClasificadorComercio.tieneNombreDistintivo(limpio) else { return .ignorado }
 
+        let fecha = ahora()
+        let bruto = texto?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !bruto.contains("-"), !bruto.contains("−"), !bruto.contains("(") else { return .ignorado }
+        let importe = Self.leerImporte(bruto)
+        if let importe {
+            let pago = PagoEntrante(comercio: limpio, importe: importe, fecha: fecha, tarjeta: tarjeta)
+            guard importe.centimos > 0, filtro.evaluar(pago, recientes: []) == .aceptar else { return .ignorado }
+        }
+
+        let lectura = await ubicacion?.ubicacionActual()
+        guard sigueActivo(), !Task.isCancelled else { return .ignorado }
+        let posicion = lectura?.valida(en: ahora()) == true ? lectura : nil
+        var encontrados: [LugarEncontrado] = []
+        if let posicion, let buscador {
+            encontrados = (try? await buscador.buscar(limpio, cerca: posicion, radioMetros: radioBusqueda)) ?? []
+        }
+        guard sigueActivo(), !Task.isCancelled else { return .ignorado }
         do {
-            return try await procesar(PagoEntrante(comercio: comercio, importe: importe, fecha: fecha, tarjeta: tarjeta))
+            let coincidencia = try candidatos(limpio, posicion: posicion, mapa: encontrados)
+            return try await guardar(limpio, importe: importe, fecha: fecha, posicion: posicion,
+                                     opciones: coincidencia, gastronomico: ClasificadorComercio.pareceComida(comercio))
         } catch {
             contexto.rollback()
-            Registro.captura.error("No se pudo guardar el pago: \(String(describing: error), privacy: .public)")
+            Registro.captura.error("No se pudo guardar una sugerencia de pago")
             return .fallido
         }
     }
 
-    private func procesar(_ entrante: PagoEntrante) async throws -> ResultadoCaptura {
-        let pago = PagoCapturado(comercioBruto: entrante.comercio, importe: entrante.importe, fecha: entrante.fecha, tarjeta: entrante.tarjeta)
+    private struct Opciones {
+        var asignado: LugarEncontrado?
+        var sugerencias: [LugarEncontrado] = []
+        var conocido = false
+    }
 
-        // Repetidos, importe mínimo y tarjetas.
-        switch filtro.evaluar(entrante, recientes: try pagosRecientes(antesDe: entrante.fecha)) {
-        case .aceptar:
-            break
-        case .duplicado:
-            return try guardar(pago, estado: .duplicado, resultado: .duplicado)
-        case .ignorarImporte, .ignorarTarjeta:
-            return try guardar(pago, estado: .ignorado, resultado: .ignorado)
-        }
-
-        // Un nombre que el usuario ya corrigió manda sobre todo lo demás.
-        if let restaurante = try restauranteAprendido(pago.comercioLimpio) {
-            return try await crearVisita(pago, restaurante: restaurante, estado: .asignado, puntuacion: 1)
-        }
-        if ClasificadorComercio.esNoRestauracion(pago.comercioLimpio) {
-            return try guardar(pago, estado: .descartado, resultado: .descartado)
-        }
-
-        let posicion = await ubicacion?.ubicacionActual()
-        pago.latitud = posicion?.latitud
-        pago.longitud = posicion?.longitud
-
-        // Primero los restaurantes del diario; si no hay uno claro, Apple Maps alrededor.
-        let delDiario = try candidatosDelDiario(comercioLimpio: pago.comercioLimpio, cerca: posicion)
-        var candidatos = delDiario.map { $0.candidato }
-        var decision = emparejador.decidir(comercio: entrante.comercio, candidatos: candidatos)
+    private func candidatos(_ limpio: String, posicion: Coordenada?, mapa: [LugarEncontrado]) throws -> Opciones {
         var lugares: [String: LugarEncontrado] = [:]
+        var candidatos: [CandidatoLugar] = []
+        var alias: Set<String> = []
+        var opciones = Opciones()
+        let silenciados = historial.silenciados
 
-        if !decision.esAsignado, let posicion, let buscador {
-            do {
-                let encontrados = try await buscador.buscar(pago.comercioLimpio, cerca: posicion, radioMetros: radioBusqueda)
-                let conocidos = Set(delDiario.compactMap { $0.restaurante.mapItemID })
-                for lugar in encontrados {
-                    if let mapItemID = lugar.mapItemID, conocidos.contains(mapItemID) { continue }
-                    let id = "mapa:\(lugar.id)"
-                    guard lugares[id] == nil else { continue }
-                    lugares[id] = lugar
-                    candidatos.append(CandidatoLugar(
-                        id: id,
-                        nombre: lugar.nombre,
-                        distanciaMetros: posicion.metros(hasta: lugar.latitud, lugar.longitud)
-                    ))
-                }
-                decision = emparejador.decidir(comercio: entrante.comercio, candidatos: candidatos)
-            } catch {
-                Registro.captura.notice("Falló la búsqueda de sitios cercanos: \(String(describing: error), privacy: .public)")
+        func incorporar(_ lugar: LugarEncontrado, aprendido: Bool, visitado: Bool) {
+            guard lugares[lugar.id] == nil, !silenciados.contains(lugar.id),
+                  FiltroSitios.esValido(nombre: lugar.nombre, categoria: lugar.categoria, permitidas: FiltroSitios.restauracion)
+            else { return }
+            let metros = posicion?.metros(hasta: lugar.latitud, lugar.longitud)
+            if let metros, !(0...radioBusqueda).contains(metros) { return }
+            let similitud = Emparejador.similitudTexto(limpio, LimpiadorComercio.limpiar(lugar.nombre))
+            guard aprendido || similitud >= 0.75 else { return }
+            if aprendido { alias.insert(lugar.id) }
+            lugares[lugar.id] = lugar
+            candidatos.append(CandidatoLugar(id: lugar.id, nombre: lugar.nombre, distanciaMetros: metros, visitadoAntes: visitado))
+        }
+
+        for restaurante in try contexto.fetch(FetchDescriptor<Restaurante>()) {
+            let aprendido = restaurante.alias?.contains { $0.comercioLimpio == limpio } == true
+            guard let lugar = restaurante.lugarCaptura else {
+                if aprendido || LimpiadorComercio.limpiar(restaurante.nombre) == limpio { opciones.conocido = true }
+                continue
             }
+            incorporar(lugar, aprendido: aprendido, visitado: restaurante.visitas?.contains { $0.estado == .valorada } == true)
         }
-
-        let porID = Dictionary(delDiario.map { ($0.candidato.id, $0.restaurante) }, uniquingKeysWith: { primero, _ in primero })
-        func restaurante(_ id: String) throws -> Restaurante? {
-            if let local = porID[id] { return local }
-            if let lugar = lugares[id] { return try contexto.restaurante(para: lugar) }
-            return nil
+        for lugar in mapa {
+            incorporar(lugar, aprendido: false, visitado: false)
         }
-
-        switch decision {
-        case let .asignado(id, puntuacion, _):
-            return try await crearVisita(pago, restaurante: try restaurante(id), estado: .asignado, puntuacion: puntuacion)
-        case let .proponer(propuestas):
-            let mejor = propuestas.first
-            return try await crearVisita(
-                pago,
-                restaurante: try mejor.flatMap { try restaurante($0.candidato.id) },
-                estado: .propuesto,
-                puntuacion: mejor?.puntuacion
-            )
-        case let .bandeja(propuestas):
-            return try await crearVisita(pago, restaurante: nil, estado: .pendiente, puntuacion: propuestas.first?.puntuacion)
+        switch emparejador.decidir(comercio: limpio, candidatos: candidatos, alias: alias) {
+        case let .asignado(id, _, _):
+            opciones.asignado = lugares[id]
+        case let .proponer(propuestas), let .bandeja(propuestas):
+            opciones.sugerencias = propuestas.compactMap { lugares[$0.candidato.id] }
         case .noRestauracion:
-            return try guardar(pago, estado: .descartado, resultado: .descartado)
+            break
         }
+        return opciones
     }
 
-    // MARK: Pasos
+    private func guardar(_ limpio: String, importe: Importe?, fecha: Date, posicion: Coordenada?,
+                         opciones: Opciones, gastronomico: Bool) async throws -> ResultadoCaptura {
+        let desde = fecha.addingTimeInterval(-4 * 3600 - 15 * 60)
+        let hasta = fecha.addingTimeInterval(15 * 60)
+        let recientes = try contexto.fetch(FetchDescriptor<Visita>(predicate: #Predicate {
+            $0.fecha >= desde && $0.fecha <= hasta
+        }))
+        var claves: Set<String> = [limpio]
+        if let lugar = opciones.asignado { claves.insert(lugar.id) }
+        if historial.yaDescartado(claves, desde: fecha.addingTimeInterval(-45 * 60), hasta: hasta) { return .ignorado }
 
-    private func guardar(_ pago: PagoCapturado, estado: EstadoPago, resultado: ResultadoCaptura) throws -> ResultadoCaptura {
-        pago.estado = estado
-        contexto.insert(pago)
-        try contexto.save()
-        return resultado
-    }
-
-    private func crearVisita(_ pago: PagoCapturado, restaurante: Restaurante?, estado propuesto: EstadoPago, puntuacion: Double?) async throws -> ResultadoCaptura {
-        // Plan gratis: si ya se usó la captura del mes, el pago se guarda pero no crea visita.
-        if let limiteMensual, try contexto.capturasDelMes(pago.fecha) >= limiteMensual {
-            pago.puntuacionEmparejado = puntuacion
-            return try guardar(pago, estado: .ignorado, resultado: .limiteGratis)
-        }
-        // Sin restaurante no hay nada que proponer: queda pendiente.
-        let estado: EstadoPago = restaurante == nil ? .pendiente : propuesto
-        pago.estado = estado
-        pago.puntuacionEmparejado = puntuacion
-        contexto.insert(pago)
-
-        let visita = Visita(fecha: pago.fecha, origen: .pago)
-        visita.estado = .borrador
-        contexto.insert(visita)
-        visita.importe = pago.importe
-        visita.restaurante = restaurante
-        visita.pago = pago
-        try contexto.save()
-
-        Registro.captura.info("Pago guardado como \(estado.rawValue, privacy: .public)")
-        await notificador?.programarValoracion(
-            visitaID: visita.id,
-            sitio: estado == .asignado ? restaurante?.nombre : nil,
-            importe: pago.importe,
-            retraso: retrasoAviso
-        )
-
-        return switch estado {
-        case .asignado: .asignado(visita: visita.id)
-        case .propuesto: .propuesto(visita: visita.id)
-        default: .pendiente(visita: visita.id)
-        }
-    }
-
-    private func pagosRecientes(antesDe fecha: Date) throws -> [PagoEntrante] {
-        let desde = fecha.addingTimeInterval(-filtro.ventanaDuplicado)
-        let descriptor = FetchDescriptor<PagoCapturado>(predicate: #Predicate { $0.fecha >= desde })
-        return try contexto.fetch(descriptor).map {
-            PagoEntrante(comercio: $0.comercioBruto, importe: $0.importe, fecha: $0.fecha, tarjeta: $0.tarjeta)
-        }
-    }
-
-    private func restauranteAprendido(_ comercioLimpio: String) throws -> Restaurante? {
-        guard !comercioLimpio.isEmpty else { return nil }
-        let descriptor = FetchDescriptor<AliasComercio>(
-            predicate: #Predicate { $0.comercioLimpio == comercioLimpio },
-            sortBy: [SortDescriptor(\.vecesConfirmado, order: .reverse)]
-        )
-        return try contexto.fetch(descriptor).lazy.compactMap(\.restaurante).first
-    }
-
-    /// Restaurantes del diario que están cerca del pago o se llaman casi igual. El resto no se
-    /// tiene en cuenta: sin cercanía, un nombre parecido a medias no basta para proponerlo.
-    private func candidatosDelDiario(comercioLimpio: String, cerca posicion: Coordenada?) throws -> [(candidato: CandidatoLugar, restaurante: Restaurante)] {
-        try contexto.fetch(FetchDescriptor<Restaurante>()).compactMap { (restaurante: Restaurante) -> (candidato: CandidatoLugar, restaurante: Restaurante)? in
-            var distancia: Double?
-            if let posicion, let lat = restaurante.latitud, let lon = restaurante.longitud {
-                distancia = posicion.metros(hasta: lat, lon)
+        // El UUID y los datos editados de la visita previa mandan sobre la nueva señal.
+        let compatibles = recientes.filter { visita in
+            let detalle = visita.detalleCaptura
+            let fin = detalle.salida ?? visita.fecha
+            let margen: TimeInterval = detalle.salida == nil && visita.origen != .pago ? 4 * 3600 : 45 * 60
+            guard fecha <= fin.addingTimeInterval(margen) else { return false }
+            if let anterior = visita.restaurante?.lugarCaptura {
+                if let claro = opciones.asignado { return anterior.coincide(con: claro) }
+                if let posicion, posicion.metros(hasta: anterior.latitud, anterior.longitud) > radioBusqueda { return false }
             }
-            let cerca = distancia.map { $0 <= emparejador.radioMetros } ?? false
-            let parecido = Emparejador.similitudTexto(comercioLimpio, LimpiadorComercio.limpiar(restaurante.nombre)) >= 0.85
-            guard cerca || parecido else { return nil }
-            let visitado = (restaurante.visitas ?? []).contains { $0.estado == .valorada }
-            let candidato = CandidatoLugar(
-                id: restaurante.id.uuidString,
-                nombre: restaurante.nombre,
-                distanciaMetros: distancia,
-                visitadoAntes: visitado
-            )
-            return (candidato: candidato, restaurante: restaurante)
+            if let claro = opciones.asignado, !detalle.lugares.isEmpty {
+                return detalle.lugares.contains { $0.coincide(con: claro) }
+            }
+            if detalle.comercio == limpio { return true }
+            guard let restaurante = visita.restaurante else { return false }
+            return LimpiadorComercio.limpiar(restaurante.nombre) == limpio
+                || restaurante.alias?.contains { $0.comercioLimpio == limpio } == true
+        }
+        guard compatibles.count <= 1 else { return .ignorado }
+        if let existente = compatibles.first {
+            let detalle = existente.detalleCaptura
+            if let anterior = detalle.recepcion, abs(fecha.timeIntervalSince(anterior)) < filtro.ventanaDuplicado,
+               existente.importe == importe { return .duplicado }
+            guard existente.estado == .borrador, existente.origen != .manual, !detalle.elegido,
+                  existente.importe == nil, existente.pago == nil else { return .ignorado }
+        } else if opciones.asignado == nil && opciones.sugerencias.isEmpty && !gastronomico && !opciones.conocido {
+            // No convertir compras desconocidas en un historial. Una estancia posterior
+            // sigue pudiendo iniciar una sugerencia de manera independiente.
+            return .ignorado
+        }
+
+        let visita = compatibles.first ?? Visita(fecha: fecha, origen: .pago)
+        if compatibles.isEmpty { contexto.insert(visita) }
+        var detalle = visita.detalleCaptura
+        detalle.comercio = limpio
+        detalle.recepcion = fecha
+        if let claro = opciones.asignado, visita.restaurante == nil {
+            visita.restaurante = try contexto.restaurante(para: claro)
+        }
+        if visita.restaurante != nil { detalle.lugares = [] }
+        else if !opciones.sugerencias.isEmpty { detalle.lugares = opciones.sugerencias }
+        visita.origen = .pago
+        let estado: EstadoPago = visita.restaurante != nil ? .asignado : (detalle.lugares.isEmpty ? .pendiente : .propuesto)
+        if let importe {
+            let pago = PagoCapturado(comercioBruto: limpio, importe: importe, fecha: fecha)
+            pago.estado = estado
+            contexto.insert(pago)
+            visita.pago = pago
+            visita.importe = importe
+        }
+        let avisar = estado == .asignado && !detalle.avisoSolicitado
+        if avisar { detalle.avisoSolicitado = true }
+        visita.detalleCaptura = detalle
+        try contexto.save()
+        let id = visita.id
+        if avisar, sigueActivo() {
+            await notificador?.programarValoracion(visitaID: id, sitio: visita.restaurante?.nombre,
+                                                   importe: importe, retraso: retrasoAviso)
+            if !sigueActivo() { notificador?.cancelar(visitaID: id) }
+        }
+        switch estado {
+        case .asignado: return .asignado(visita: id)
+        case .propuesto: return .propuesto(visita: id)
+        default: return .pendiente(visita: id)
         }
     }
 
-    /// Lee importes como los manda Atajos: «48,00 €», «1.234,56 €», «€48.00», «48,00 EUR», «-48,00».
+    /// Solo símbolos inequívocos o códigos explícitos. «$» sin contexto no significa USD.
     public static func leerImporte(_ texto: String) -> Importe? {
-        let mayusculas = texto.uppercased()
-        let divisa: String = if mayusculas.contains("$") || mayusculas.contains("USD") {
-            "USD"
-        } else if mayusculas.contains("£") || mayusculas.contains("GBP") {
-            "GBP"
-        } else {
-            "EUR"
-        }
-        let cifras = texto.filter { $0.isASCII && ($0.isNumber || $0 == "," || $0 == ".") }
-        let recortado = cifras.trimmingCharacters(in: CharacterSet(charactersIn: ",."))
-        guard !recortado.isEmpty else { return nil }
-        return Importe(texto: recortado, divisa: divisa)
+        guard texto.count <= 40 else { return nil }
+        var valor = texto.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let monedas = ["€": "EUR", "EUR": "EUR", "USD": "USD", "US$": "USD", "GBP": "GBP", "£": "GBP"]
+        guard let (marca, divisa) = monedas.first(where: { valor.hasPrefix($0.key) || valor.hasSuffix($0.key) }) else { return nil }
+        if valor.hasPrefix(marca) { valor.removeFirst(marca.count) }
+        else { valor.removeLast(marca.count) }
+        valor = valor.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formato = #"^(?:[0-9]{1,9}(?:[.,][0-9]{1,2})?|[0-9]{1,3}(?:\.[0-9]{3}){1,2},[0-9]{1,2}|[0-9]{1,3}(?:,[0-9]{3}){1,2}\.[0-9]{1,2}|[0-9]{1,3}(?:\s[0-9]{3}){1,2}(?:[.,][0-9]{1,2})?)$"#
+        guard valor.range(of: formato, options: .regularExpression) != nil else { return nil }
+        return Importe(texto: valor, divisa: divisa)
     }
 }
 
-public extension ModelContext {
-    /// Visitas creadas por pagos de Apple Pay en el mes de `fecha`. Las descartadas («no era
-    /// un restaurante») no cuentan, para no gastar la captura gratis en un error.
-    func capturasDelMes(_ fecha: Date, calendario: Calendar = .current) throws -> Int {
-        guard let mes = calendario.dateInterval(of: .month, for: fecha) else { return 0 }
-        let inicio = mes.start
-        let fin = mes.end
-        let pago = OrigenVisita.pago.rawValue
-        let descartada = EstadoVisita.descartada.rawValue
-        let descriptor = FetchDescriptor<Visita>(predicate: #Predicate {
-            $0.origenRaw == pago && $0.estadoRaw != descartada && $0.fecha >= inicio && $0.fecha < fin
-        })
-        return try fetchCount(descriptor)
+extension Restaurante {
+    var lugarCaptura: LugarEncontrado? {
+        guard let latitud, let longitud else { return nil }
+        return LugarEncontrado(mapItemID: mapItemID, nombre: nombre, direccion: direccion,
+                               ciudad: ciudad, pais: pais, latitud: latitud, longitud: longitud)
     }
 }
 
-private extension DecisionEmparejado {
-    var esAsignado: Bool {
-        if case .asignado = self { return true }
-        return false
+extension LugarEncontrado {
+    func coincide(con otro: LugarEncontrado) -> Bool {
+        if let mapItemID, let otroID = otro.mapItemID { return mapItemID == otroID }
+        return LimpiadorComercio.limpiar(nombre) == LimpiadorComercio.limpiar(otro.nombre)
+            && DistanciaGeo.metros(latitud, longitud, otro.latitud, otro.longitud) < 30
     }
 }
 

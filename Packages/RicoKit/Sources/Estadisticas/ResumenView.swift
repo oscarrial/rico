@@ -43,7 +43,9 @@ public struct ResumenView: View {
                             vacioMes(resumibles)
                         } else {
                             cifras(resumen)
-                            graficoSemanas(resumen)
+                            if resumen.semanas.filter({ $0.gasto.centimos > 0 }).count > 1 {
+                                graficoSemanas(resumen)
+                            }
                             topDelMes(resumen, restaurantes: restaurantes)
                         }
                         TuAnoView(
@@ -122,9 +124,11 @@ public struct ResumenView: View {
             detalle: resumen.comparacion.visitas.map { textoDiferencia($0, mesAnterior: mesAnterior) }
         )
         let porPersona = TarjetaCifra(
-            titulo: Text("Por persona", bundle: .module),
+            titulo: Text("Media por persona", bundle: .module),
             valor: cifras.gastoMedioPorPersona.map { Text($0.textoMoneda) } ?? Text(verbatim: "—"),
-            detalle: nil
+            detalle: cifras.conReparto > 0
+                ? Text("En ^[\(cifras.conReparto) visita](inflect: true)", bundle: .module)
+                : Text("Sin reparto indicado", bundle: .module)
         )
         let nota = TarjetaCifra(
             titulo: Text("Nota media", bundle: .module),
@@ -149,11 +153,12 @@ public struct ResumenView: View {
 
         VStack(spacing: 12) {
             TarjetaCifra(
-                titulo: Text("Gasto del mes", bundle: .module),
+                titulo: cifras.gasto == nil ? Text("Este mes", bundle: .module) : Text("Pagaste", bundle: .module),
                 valor: cifras.gasto.map { Text($0.textoMoneda) } ?? Text("Sin importes", bundle: .module),
                 detalle: resumen.comparacion.gasto.map { textoVariacion($0, mesAnterior: mesAnterior) },
                 grande: true
             )
+            DetalleImportes(visitas: cifras.visitas, conImporte: cifras.conImporte, totales: cifras.totalesPorDivisa)
             if tamanoTexto.isAccessibilitySize {
                 VStack(spacing: 12) {
                     visitas
@@ -202,39 +207,33 @@ public struct ResumenView: View {
         VStack(alignment: .leading, spacing: 8) {
             TituloSeccion(Text("Gasto por semanas", bundle: .module))
             Tarjeta {
-                if resumen.cifras.gasto == nil {
-                    Text("Este mes no has apuntado lo que gastaste. Añade el importe al valorar y aquí verás tus semanas.", bundle: .module)
-                        .font(.rico(.subheadline, peso: .semibold))
-                        .foregroundStyle(Color.ricoSecundario)
-                } else {
-                    Chart(resumen.semanas) { semana in
-                        BarMark(
-                            x: .value(String(localized: "Semana", bundle: .module), etiquetaSemana(semana)),
-                            y: .value(String(localized: "Gasto", bundle: .module), semana.gasto.euros)
-                        )
-                        .foregroundStyle(Color.ricoTomate)
-                        .cornerRadius(6)
-                        .accessibilityLabel(Text("Del \(semana.diaInicio) al \(semana.diaFin) de \(formato.mes(resumen.mes))", bundle: .module))
-                        .accessibilityValue(Text("\(semana.gasto.textoMoneda), ^[\(semana.visitas) visita](inflect: true)", bundle: .module))
-                    }
-                    .chartXAxis {
-                        AxisMarks { _ in
-                            AxisValueLabel()
-                                .font(.rico(.caption, peso: .semibold))
-                                .foregroundStyle(Color.ricoSecundario)
-                        }
-                    }
-                    .chartYAxis {
-                        AxisMarks(position: .leading) { _ in
-                            AxisGridLine()
-                                .foregroundStyle(Color.ricoLinea)
-                            AxisValueLabel(format: FloatingPointFormatStyle<Double>.Currency(code: resumen.divisa).precision(.fractionLength(0)))
-                                .font(.rico(.caption2, peso: .semibold))
-                                .foregroundStyle(Color.ricoSecundario)
-                        }
-                    }
-                    .frame(height: 190)
+                Chart(resumen.semanas) { semana in
+                    BarMark(
+                        x: .value(String(localized: "Semana", bundle: .module), etiquetaSemana(semana)),
+                        y: .value(String(localized: "Gasto", bundle: .module), semana.gasto.euros)
+                    )
+                    .foregroundStyle(Color.ricoTomate)
+                    .cornerRadius(6)
+                    .accessibilityLabel(Text("Del \(semana.diaInicio) al \(semana.diaFin) de \(formato.mes(resumen.mes))", bundle: .module))
+                    .accessibilityValue(Text("\(semana.gasto.textoMoneda), ^[\(semana.visitas) visita](inflect: true)", bundle: .module))
                 }
+                .chartXAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel()
+                            .font(.rico(.caption, peso: .semibold))
+                            .foregroundStyle(Color.ricoSecundario)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading) { _ in
+                        AxisGridLine()
+                            .foregroundStyle(Color.ricoLinea)
+                        AxisValueLabel(format: FloatingPointFormatStyle<Double>.Currency(code: resumen.divisa).precision(.fractionLength(0)))
+                            .font(.rico(.caption2, peso: .semibold))
+                            .foregroundStyle(Color.ricoSecundario)
+                    }
+                }
+                .frame(height: 190)
             }
         }
     }

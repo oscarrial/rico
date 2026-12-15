@@ -35,6 +35,7 @@ public struct BorradorFoto: Identifiable, Hashable, Sendable {
 
 public enum ErrorFicha: Error, Equatable {
     case sinNota
+    case importeInvalido
 }
 
 /// Estado de la ficha rápida de valoración. Trabaja sobre un borrador y solo toca
@@ -65,7 +66,7 @@ public final class FichaRapidaModelo {
     public var platos: [BorradorPlato] = []
     public var fotos: [BorradorFoto] = []
     private var fotosQuitadas: Set<UUID> = []
-    private let divisa: String
+    public var divisa: String
     public var notas: String = ""
 
     /// Visita nueva en un sitio encontrado en el buscador.
@@ -84,8 +85,8 @@ public final class FichaRapidaModelo {
         destino = .manual(datos)
         nombreRestaurante = datos.nombre.recortado
         lugarTexto = [datos.direccion, datos.ciudad].compactMap { $0?.nilSiVacio }.joined(separator: ", ").nilSiVacio
-        latitud = nil
-        longitud = nil
+        latitud = datos.latitud
+        longitud = datos.longitud
         divisa = "EUR"
         self.fecha = fecha
     }
@@ -124,13 +125,48 @@ public final class FichaRapidaModelo {
         }
     }
 
-    /// El importe viene del pago y no se puede cambiar la fecha si la creó Apple Pay.
+    /// La captura ya ha reasignado la visita. Conserva lo escrito al corregir el sitio.
+    public func actualizarSitio(_ restaurante: Restaurante) {
+        nombreRestaurante = restaurante.nombre
+        lugarTexto = [restaurante.direccion, restaurante.ciudad].compactMap { $0 }.joined(separator: ", ").nilSiVacio
+        latitud = restaurante.latitud
+        longitud = restaurante.longitud
+    }
+
+    /// Las visitas creadas a partir de un pago conservan la fecha de la operación.
     public var esManual: Bool {
         if case let .existente(visita) = destino { return visita.origen == .manual }
         return true
     }
 
-    public var puedeGuardar: Bool { estrellas > 0 }
+    public var puedeGuardar: Bool { estrellas > 0 && !importeInvalido }
+    public var importeInvalido: Bool { importeTexto.nilSiVacio != nil && importe == nil }
+    public var esEdicion: Bool {
+        if case let .existente(visita) = destino { return visita.estado == .valorada }
+        return false
+    }
+
+    /// La sugerencia de retirar el sitio se ofrece al valorar, nunca al retocar una visita.
+    func estaPorProbar(en listas: [Lista]) -> Bool {
+        guard !esEdicion else { return false }
+        return listas.contains { lista in
+            switch destino {
+            case let .existente(visita): return visita.restaurante.map { lista.contiene($0) } ?? false
+            case let .restaurante(restaurante): return lista.contiene(restaurante)
+            case let .nueva(lugar):
+                return (lista.restaurantes ?? []).contains { sitio in
+                    if let id = lugar.mapItemID, sitio.mapItemID == id { return true }
+                    guard let lat = sitio.latitud, let lon = sitio.longitud else { return false }
+                    return sitio.nombre == lugar.nombre && DistanciaGeo.metros(lat, lon, lugar.latitud, lugar.longitud) < 50
+                }
+            case let .manual(datos):
+                return (lista.restaurantes ?? []).contains {
+                    $0.nombre.localizedStandardCompare(datos.nombre.recortado) == .orderedSame &&
+                    ($0.ciudad ?? "").localizedStandardCompare(datos.ciudad ?? "") == .orderedSame
+                }
+            }
+        }
+    }
     public var importe: Importe? { Importe(texto: importeTexto, divisa: divisa) }
     public var importePorPersona: Importe? { importe?.porPersona(comensales: comensales, pagueTodo: pagueTodo) }
     public var textoPorPersona: String? { importePorPersona?.textoMoneda }
@@ -174,8 +210,9 @@ public final class FichaRapidaModelo {
     }
 
     @discardableResult
-    public func guardar(en contexto: ModelContext) throws -> Visita {
-        guard puedeGuardar else { throw ErrorFicha.sinNota }
+    public func guardar(en contexto: ModelContext, quitarDeQuieroProbar: Bool = false) throws -> Visita {
+        guard estrellas > 0 else { throw ErrorFicha.sinNota }
+        guard !importeInvalido else { throw ErrorFicha.importeInvalido }
 
         do {
             let visita: Visita
@@ -201,8 +238,8 @@ public final class FichaRapidaModelo {
 
             visita.estrellas = Estrellas.normalizar(estrellas)
             visita.importe = importe
-            visita.comensales = max(1, comensales)
-            visita.pagueTodo = pagueTodo
+            visita.comensales = importe == nil ? 1 : max(1, comensales)
+            visita.pagueTodo = importe == nil ? true : pagueTodo
             visita.volveria = volveria
             visita.resena = notas.nilSiVacio
 
@@ -210,6 +247,11 @@ public final class FichaRapidaModelo {
             guardarFotos(en: visita, contexto: contexto)
 
             visita.estado = .valorada
+            if quitarDeQuieroProbar, let sitio = visita.restaurante {
+                for lista in sitio.listas ?? [] where lista.tipo == .quieroProbar {
+                    lista.restaurantes = (lista.restaurantes ?? []).filter { $0.id != sitio.id }
+                }
+            }
             try contexto.save()
             return visita
         } catch {

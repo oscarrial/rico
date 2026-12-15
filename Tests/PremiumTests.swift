@@ -164,6 +164,15 @@ struct PremiumTests {
         // 19,99 € frente a 12 × 2,99 € = 35,88 €: un 44 % menos.
         #expect(premium.ahorroAnual == 44)
         #expect(premium.anual?.diasPrueba == 7)
+        #expect(premium.mensual?.diasPrueba == nil)
+    }
+
+    @Test func noSeAnunciaUnaPruebaSinDuracion() {
+        let plan = ProductoPremium(
+            id: ProductosPremium.anual, periodo: .anual, precioTexto: "19,99 €",
+            precio: Decimal(string: "19.99")!, formatoPrecio: .currency(code: "EUR"), diasPrueba: 0
+        )
+        #expect(plan.diasPrueba == nil)
     }
 
     @Test func sinConexionNoHayPlanes() async {

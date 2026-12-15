@@ -10,6 +10,10 @@ public struct ValorarVisitaView: View {
     @Environment(\.modelContext) private var contexto
     @Environment(\.dismiss) private var cerrar
 
+    @State private var cambiar = false
+    @State private var descartando = false
+    @State private var errorGuardar = false
+    @State private var modelo: FichaRapidaModelo?
     @Query private var encontradas: [Visita]
 
     public init(visitaID: UUID) {
@@ -20,12 +24,22 @@ public struct ValorarVisitaView: View {
         NavigationStack {
             Group {
                 if let visita = encontradas.first {
-                    if visita.restaurante != nil {
+                    if visita.estado == .valorada {
+                        LecturaVisitaView(visitaID: visita.id)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button { cerrar() } label: { Text("Cerrar", bundle: .module) }
+                                }
+                            }
+                    } else if visita.restaurante != nil {
                         ficha(visita)
                     } else {
                         // Al elegir el sitio la visita ya tiene restaurante y se pasa sola a la ficha.
                         ElegirSitioView(visita: visita) { _ in }
                             .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button { descartando = true } label: { Text("Esta vez no", bundle: .module) }
+                                }
                                 ToolbarItem(placement: .cancellationAction) {
                                     Button { cerrar() } label: { Text("Cancelar", bundle: .module) }
                                 }
@@ -37,17 +51,61 @@ public struct ValorarVisitaView: View {
             }
         }
         .tint(.ricoTomate)
+        .confirmationDialog(Text("¿Descartar esta visita?", bundle: .module), isPresented: $descartando, titleVisibility: .visible) {
+            if let visita = encontradas.first {
+                Button(role: .destructive) { descartar(visita) } label: { Text("Esta vez no", bundle: .module) }
+                if visita.origen == .ubicacion {
+                    Button(role: .destructive) { descartar(visita, silenciar: true) } label: {
+                        Text("Silenciar este sitio", bundle: .module)
+                    }
+                }
+            }
+            Button(role: .cancel) {} label: { Text("Cancelar", bundle: .module) }
+        }
+        .alert(Text("No se pudo guardar el cambio", bundle: .module), isPresented: $errorGuardar) {
+            Button { } label: { Text("Cerrar", bundle: .module) }
+        }
+    }
+
+    private func descartar(_ visita: Visita, silenciar: Bool = false) {
+        let id = visita.id
+        do {
+            try AccionesBandeja.descartar(visita, en: contexto, silenciar: silenciar)
+            NotificadorLocal().cancelar(visitaID: id)
+            cerrar()
+        } catch {
+            contexto.rollback()
+            errorGuardar = true
+        }
     }
 
     private func ficha(_ visita: Visita) -> some View {
-        FichaRapidaView(modelo: FichaRapidaModelo(visita: visita)) { guardada in
+        let actual = modelo ?? FichaRapidaModelo(visita: visita)
+        return FichaRapidaView(modelo: actual, alCambiarSitio: {
+            cambiar = true
+        }, alDescartar: {
+            descartando = true
+        }) { guardada in
             NotificadorLocal().cancelar(visitaID: guardada.id)
             do {
                 try AccionesBandeja.confirmar(guardada, en: contexto)
             } catch {
                 Registro.captura.error("No se pudo confirmar el sitio: \(String(describing: error), privacy: .public)")
             }
-            cerrar()
+        }
+        .onAppear { if modelo == nil { modelo = actual } }
+        .sheet(isPresented: $cambiar) {
+            NavigationStack {
+                ElegirSitioView(visita: visita) { corregida in
+                    if let sitio = corregida.restaurante { actual.actualizarSitio(sitio) }
+                    cambiar = false
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { cambiar = false } label: { Text("Cancelar", bundle: .module) }
+                    }
+                }
+            }
         }
     }
 

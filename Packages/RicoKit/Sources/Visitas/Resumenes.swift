@@ -94,6 +94,26 @@ public enum AgrupadorDiario {
         }
     }
 
+    /// Una búsqueda debe mostrar por qué aparece esa visita, aunque tuviera otro plato favorito.
+    public static func platoDestacado(_ visita: Visita, busqueda: String) -> Plato? {
+        let platos = visita.platosOrdenados
+        let texto = busqueda.recortado
+        if !texto.isEmpty {
+            if let plato = platos.first(where: { $0.nombre.localizedStandardContains(texto) }) { return plato }
+            if visita.resena?.localizedStandardContains(texto) == true { return nil }
+        }
+        return platos.first { $0.valoracion == .encanto } ?? platos.first
+    }
+
+    /// El fragmento siempre incluye la coincidencia, aunque esté al final de una nota larga.
+    public static func fragmento(_ nota: String, busqueda: String) -> String {
+        let texto = busqueda.recortado
+        guard !texto.isEmpty, let rango = nota.localizedStandardRange(of: texto) else { return nota }
+        let inicio = nota.index(rango.lowerBound, offsetBy: -22, limitedBy: nota.startIndex) ?? nota.startIndex
+        let fin = nota.index(rango.upperBound, offsetBy: 48, limitedBy: nota.endIndex) ?? nota.endIndex
+        return (inicio > nota.startIndex ? "…" : "") + String(nota[inicio..<fin]) + (fin < nota.endIndex ? "…" : "")
+    }
+
     /// Agrupado por mes, conservando el orden, en un solo recorrido.
     public static func secciones(_ visitas: [Visita], titulo: (Date) -> String = tituloMes) -> [Seccion] {
         var resultado: [Seccion] = []

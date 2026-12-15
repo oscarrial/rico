@@ -1,19 +1,35 @@
 import Foundation
 import SwiftData
 import Modelos
+import Cuenta
+import Captura
 
 /// Bases locales abiertas por la app, una por cuenta. La app y la acción de Atajos
 /// («Registrar pago») usan el mismo contenedor, así lo que guarda el atajo aparece al momento.
 @MainActor
 enum AlmacenApp {
     private static var abiertos: [String: ModelContainer] = [:]
-    private static let claveUsuario = "usuarioActivo"
+    static let servicio = ConfiguracionSupabase.desdeInfoPlist().map {
+        ServicioCuentaSupabase(cliente: ClienteRico.crear($0))
+    }
 
-    /// Cuenta cuya base estaba abierta la última vez (`nil` = modo sin cuenta).
-    /// La acción de Atajos guarda los pagos ahí aunque la app no esté abierta.
-    static var usuarioGuardado: UUID? {
-        get { UserDefaults.standard.string(forKey: claveUsuario).flatMap(UUID.init(uuidString:)) }
-        set { UserDefaults.standard.set(newValue?.uuidString, forKey: claveUsuario) }
+    /// En modo con cuenta, no basta con recordar el UUID de la última sesión.
+    static var perfilCaptura: String? {
+        guard let servicio else { return "local" }
+        guard let id = servicio.sesionActual?.id.uuidString,
+              UserDefaults.standard.string(forKey: EstadoCuenta.claveBorradoLocalPendiente) != id
+        else { return nil }
+        return id
+    }
+
+    static func cambiarPerfil(_ perfil: String?) {
+        let anterior = UserDefaults.standard.string(forKey: "usuarioActivo")
+        if anterior != perfil {
+            NotificadorLocal.cerrarPerfil()
+            AperturaVisita.compartida.pendiente = nil
+            UserDefaults.standard.set(perfil, forKey: "usuarioActivo")
+        }
+        DetectorEstancias.compartido.cambiarPerfil(perfil)
     }
 
     /// Abre (o reutiliza) la base local de esa cuenta.
