@@ -24,6 +24,7 @@ on:
           - excluir_china
           - requisitos
           - derechos
+          - privacidad
       compilacion:
         description: Número de compilación ya procesada para vincular al borrador
         type: string
@@ -42,7 +43,7 @@ concurrency:
 
 jobs:
   consultar:
-    if: inputs.tarea == 'consultar' || inputs.tarea == 'textos' || inputs.tarea == 'vincular' || inputs.tarea == 'arte' || inputs.tarea == 'premium' || inputs.tarea == 'excluir_china' || inputs.tarea == 'requisitos' || inputs.tarea == 'derechos'
+    if: inputs.tarea == 'consultar' || inputs.tarea == 'textos' || inputs.tarea == 'vincular' || inputs.tarea == 'arte' || inputs.tarea == 'premium' || inputs.tarea == 'excluir_china' || inputs.tarea == 'requisitos' || inputs.tarea == 'derechos' || inputs.tarea == 'privacidad'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

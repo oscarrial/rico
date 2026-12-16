@@ -46,6 +46,24 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["privacidad"]
+  require_relative "ficha"
+  url = URI("https://intelia-group.com/privacidad-rico.html")
+  respuesta = Net::HTTP.get_response(url)
+  html = respuesta.body.to_s.dup.force_encoding("UTF-8")
+  textos = ["<title>Política de privacidad de Rico", "Borrar mi cuenta", "Supabase", "info@intelia-group.com", "Atajos"]
+  unless respuesta.is_a?(Net::HTTPSuccess) && respuesta.content_type == "text/html" &&
+         html.valid_encoding? && textos.all? { |texto| html.include?(texto) }
+    abort("La política de Rico todavía no está disponible en su URL pública. Apple sigue sin cambios.")
+  end
+  info = get("apps/#{id}/appInfos").find { |f| f.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
+  ruta = "appInfos/#{info.fetch('id')}/appInfoLocalizations"
+  idioma = -> { get(ruta).find { |f| f.dig("attributes","locale") == "es-ES" } }
+  completar(idioma.call, {"privacyPolicyUrl" => url.to_s})
+  abort("Verifica la URL ya guardada") unless idioma.call.dig("attributes","privacyPolicyUrl") == url.to_s
+  puts "Política de privacidad verificada #{url}"
+  exit
+end
 if ARGV == ["derechos"]
   abort("Se requiere la primera versión en borrador") unless versions.one? && versions.first.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION"
   require_relative "ficha"
