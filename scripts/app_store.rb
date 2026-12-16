@@ -50,10 +50,17 @@ if ARGV == ["derechos"]
   abort("Se requiere la primera versión en borrador") unless versions.one? && versions.first.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION"
   require_relative "ficha"
   valor = "USES_THIRD_PARTY_CONTENT"
-  estado = get("apps/#{id}").dig("attributes","contentRightsDeclaration")
+  consultar = -> { get("apps/#{id}", {"fields[apps]"=>"contentRightsDeclaration"}).dig("attributes","contentRightsDeclaration") }
+  estado = consultar.call
+  puts "Declaración inicial #{estado.inspect}"
   abort("Declaración previa diferente") if estado && estado != valor
   actualizar(app, contentRightsDeclaration: valor) unless estado == valor
-  final = get("apps/#{id}").dig("attributes","contentRightsDeclaration")
+  final = nil
+  5.times do
+    final = consultar.call
+    break if final == valor
+    sleep 3
+  end
   abort("Declaración sin verificar") unless final == valor
   puts "Derechos de contenido verificados #{final}"
   exit
