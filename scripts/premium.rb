@@ -26,7 +26,7 @@ def preparar_premium(id, versiones)
     puts "#{producto} #{plan.dig('attributes','state')}"
     unless get("#{sub}/subscriptionLocalizations").any? { |l| l.dig("attributes","locale") == "es-ES" }
       crear("subscriptionLocalizations", {locale: "es-ES", name: "Rico Premium #{nombre}",
-        description: "Más fotos por visita, más listas y estadísticas de tu año."}, "subscription", plan)
+        description: "Más fotos, más listas y estadísticas anuales."}, "subscription", plan)
     end
     filtro = {"filter[territory]"=>"ESP"}
     punto = get("#{sub}/pricePoints", filtro.merge("limit"=>8000)).find { |p| BigDecimal(p.dig("attributes","customerPrice")) == BigDecimal(precio) }
