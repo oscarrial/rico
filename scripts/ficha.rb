@@ -49,6 +49,14 @@ def preparar(id, versiones, solo_texto: false)
       puts "Publicación manual"
     end
     completar(loc, texto.slice("description","keywords","promotionalText"))
+    detalle = get("appStoreVersions/#{version['id']}/appStoreReviewDetail")
+    notas = File.read("marketing/app-store/revision.txt").strip
+    if detalle
+      completar(detalle, {"notes" => notas})
+    else
+      crear("appStoreReviewDetails", {notes: notas, demoAccountRequired: true}, "appStoreVersion", version)
+      puts "Notas de revisión guardadas"
+    end
     info = get("apps/#{id}/appInfos").find { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
     if info
       if get("appInfos/#{info['id']}/primaryCategory").nil?
