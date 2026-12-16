@@ -73,12 +73,13 @@ jobs:
           ')
           xcrun simctl list devices available | grep "$SIMULADOR"
           echo "SIMULADOR=$SIMULADOR" >> "$GITHUB_ENV"
+          mkdir -p build
           xcrun simctl boot "$SIMULADOR"
-          xcrun simctl bootstatus "$SIMULADOR" -b
 
       - name: Compilar la app (Debug, simulador)
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild build \
             -project Rico.xcodeproj \
             -scheme Rico \
@@ -93,6 +94,7 @@ jobs:
       - name: Sacar capturas
         run: |
           APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name 'Rico.app' -type d | head -1)
+          xcrun simctl bootstatus "$SIMULADOR" -b
           xcrun simctl install "$SIMULADOR" "$APP"
           xcrun simctl status_bar "$SIMULADOR" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           xcrun simctl location "$SIMULADOR" set 42.2395,-8.7205 || true
