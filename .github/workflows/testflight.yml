@@ -8,6 +8,14 @@ name: TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      tarea:
+        type: choice
+        description: Acción en App Store Connect
+        default: subir
+        options:
+          - consultar
+          - subir
 
 permissions:
   contents: read
@@ -17,7 +25,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  consultar:
+    if: inputs.tarea == 'consultar'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Consultar estado de Rico sin cambiar la ficha
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ruby scripts/app_store.rb
   subir:
+    if: inputs.tarea == 'subir'
     name: Subir a TestFlight
     runs-on: macos-15
     env:

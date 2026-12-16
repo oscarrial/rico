@@ -1,0 +1,45 @@
+# Consulta únicamente el estado de distribución. No registra credenciales ni datos de contacto.
+require "openssl"
+require "json"
+require "net/http"
+require "base64"
+
+def b64(value)
+  Base64.urlsafe_encode64(value, padding: false)
+end
+
+key = OpenSSL::PKey.read(ENV.fetch("ASC_KEY_P8"))
+head = {alg: "ES256", typ: "JWT", kid: ENV.fetch("ASC_KEY_ID")}
+body = {iss: ENV.fetch("ASC_ISSUER_ID"), exp: Time.now.to_i + 600, aud: "appstoreconnect-v1"}
+msg = [head, body].map { |v| b64(v.to_json) }.join(".")
+der = key.sign("SHA256", msg)
+sig = OpenSSL::ASN1.decode(der).value.map { |v| v.value.to_s(2).rjust(32, 0.chr) }.join
+TOKEN = msg + "." + b64(sig)
+
+def get(path, query = {})
+  url = URI("https://api.appstoreconnect.apple.com/v1/" + path)
+  url.query = URI.encode_www_form(query) unless query.empty?
+  res = Net::HTTP.get_response(url, {"Authorization" => "Bearer " + TOKEN})
+  abort("Apple HTTP #{res.code} en #{path.split('/').last}") unless res.is_a?(Net::HTTPSuccess)
+  JSON.parse(res.body).fetch("data")
+end
+
+app = get("apps", {"filter[bundleId]" => "es.rico.app"}).fetch(0)
+id = app.fetch("id")
+puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
+get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3}).each do |v|
+  puts v["attributes"].slice("versionString", "appStoreState", "releaseType")
+  get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
+    a = loc["attributes"]
+    puts "#{a['locale']} campos presentes #{a.select { |_, val| !val.to_s.empty? }.keys.join(', ')}"
+    get("appStoreVersionLocalizations/#{loc['id']}/appScreenshotSets").each do |set|
+      puts "#{set.dig('attributes','screenshotDisplayType')} #{get("appScreenshotSets/#{set['id']}/appScreenshots").size} capturas"
+    end
+  end
+end
+get("builds", {"filter[app]" => id, "sort" => "-uploadedDate", "limit" => 3, "include" => "preReleaseVersion"}).each do |b|
+  puts b["attributes"].slice("version", "processingState", "expired")
+end
+get("apps/#{id}/subscriptionGroups").each do |g|
+  get("subscriptionGroups/#{g['id']}/subscriptions").each { |s| puts s["attributes"].slice("productId","state") }
+end
