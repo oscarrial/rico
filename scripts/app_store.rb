@@ -20,7 +20,10 @@ def get(path, query = {})
   url = URI("https://api.appstoreconnect.apple.com/v1/" + path)
   url.query = URI.encode_www_form(query) unless query.empty?
   res = Net::HTTP.get_response(url, {"Authorization" => "Bearer " + TOKEN})
-  abort("Apple HTTP #{res.code} en #{path.split('/').last}") unless res.is_a?(Net::HTTPSuccess)
+  unless res.is_a?(Net::HTTPSuccess)
+    error = JSON.parse(res.body).fetch("errors", []).first || {}
+    abort("Apple HTTP #{res.code} #{error['code']} #{error['title']} #{error['detail'].to_s.slice(0,200)}")
+  end
   JSON.parse(res.body).fetch("data")
 end
 
