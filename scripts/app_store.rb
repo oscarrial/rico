@@ -105,8 +105,14 @@ versions.each do |v|
   campos = %w[contactFirstName contactLastName contactPhone contactEmail demoAccountName demoAccountPassword notes]
   puts "Campos de revisión vacíos #{campos.select { |k| review&.dig('attributes', k).to_s.empty? }.join(', ')}"
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
-    get("appStoreVersionLocalizations/#{loc['id']}/placements").each do |e|
-      puts e["attributes"].slice("placementType","state") unless e.dig("attributes","placementType") == "APP_SCREENSHOT"
+    get("appStoreVersionLocalizations/#{loc['id']}/placements", {"include"=>"image"}).each do |e|
+      next if e.dig("attributes","placementType") == "APP_SCREENSHOT"
+      puts e["attributes"].slice("placementType","state")
+      imagen = e.dig("relationships","image","data","id")
+      if imagen
+        datos = get("appAssetLibraryImages/#{imagen}").fetch("attributes")
+        puts datos.slice("referenceName","fileName","state")
+      end
     end
     a = loc["attributes"]
     puts "#{a['locale']} campos presentes #{a.select { |_, val| !val.to_s.empty? }.keys.join(', ')}"
