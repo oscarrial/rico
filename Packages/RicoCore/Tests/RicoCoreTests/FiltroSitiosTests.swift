@@ -172,3 +172,8 @@ struct EvaluadorEstanciaTests {
         #expect(!evaluador.esNoche(noche(.distantPast, Self.hora(20))))
     }
 }
+
+@Test func frasesDeTiendaRespetanLimitesDePalabras() {
+    #expect(!FiltroSitios.pareceTienda("La Trastienda del Cuatro"))
+    #expect(FiltroSitios.pareceTienda("La Tienda-de-Frutas"))
+}

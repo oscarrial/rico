@@ -57,7 +57,7 @@ public final class MotorSincronizacion {
 
     /// Compara cada fila local con su registro y anota cambios y borrados pendientes.
     public func detectarCambios() throws {
-        let locales = try instantanea()
+        let (locales, localesPrivados, pagosAnteriores) = try instantanea()
         var registros = try registrosPorLlave()
         let ahora = reloj()
 
@@ -72,7 +72,15 @@ public final class MotorSincronizacion {
                     contexto.insert(registro)
                 }
                 if registro.borradoEnLocal != nil { registro.borradoEnLocal = nil }
-                if registro.huella == huella(fila) {
+                let actual = huella(fila)
+                // Las versiones anteriores incluían pago_id. Si es la única diferencia,
+                // actualizar la huella sin convertirla en una edición más reciente.
+                if tabla == .visitas, let anterior = registro.huella, anterior != actual,
+                   let pagoID = pagosAnteriores[clave], var antigua = fila as? VisitaRemota {
+                    antigua.pagoID = pagoID
+                    if huella(antigua) == anterior { registro.huella = actual }
+                }
+                if registro.huella == actual {
                     if registro.cambiadoEnLocal != nil { registro.cambiadoEnLocal = nil }
                 } else if registro.cambiadoEnLocal == nil {
                     registro.cambiadoEnLocal = ahora
@@ -82,7 +90,6 @@ public final class MotorSincronizacion {
 
         // Las tablas retiradas y los candidatos que siguen presentes en el dispositivo
         // dejan de participar en la sincronización. No propagar su exclusión como un borrado.
-        let localesPrivados = try clavesPrivadas()
         // Registros sin fila local: borrados (también en cascada) desde la última vez.
         for registro in registros.values {
             if registro.tabla == TablaRemota.pagosCapturados.rawValue
@@ -101,47 +108,49 @@ public final class MotorSincronizacion {
         try guardar()
     }
 
-    private func clavesPrivadas() throws -> Set<String> {
-        var resultado: Set<String> = []
-        func excluir(_ tabla: TablaRemota, _ id: UUID) {
-            resultado.insert(Self.llave(tabla.rawValue, ClaveFila(id).texto))
-        }
-        for visita in try contexto.fetch(FetchDescriptor<Visita>()) where visita.estado != .valorada {
-            excluir(.visitas, visita.id)
-            for plato in visita.platos ?? [] { excluir(.platos, plato.id) }
-            for foto in visita.fotos ?? [] { excluir(.fotos, foto.id) }
-        }
-        for sitio in try contexto.fetch(FetchDescriptor<Restaurante>()) where !compartible(sitio) {
-            excluir(.restaurantes, sitio.id)
-        }
-        return resultado
-    }
-
     private func compartible(_ restaurante: Restaurante) -> Bool {
         (restaurante.listas ?? []).isEmpty == false
             || (restaurante.visitas ?? []).contains { $0.estado == .valorada }
     }
 
     /// Solo contenido elegido por el usuario. Las señales, alias y propuestas son locales.
-    func instantanea() throws -> Instantanea {
+    private func instantanea() throws -> (filas: Instantanea, privadas: Set<String>, pagos: [String: UUID]) {
+        var privadas: Set<String> = []
+        var pagos: [String: UUID] = [:]
+        func excluir(_ tabla: TablaRemota, _ id: UUID) {
+            privadas.insert(Self.llave(tabla.rawValue, ClaveFila(id).texto))
+        }
         var filas: Instantanea = [:]
         let usuario = usuario
         func meter<F: FilaRemota>(_ fila: F?) {
             guard let fila else { return }
             filas[F.tabla, default: [:]][fila.clave.texto] = fila
         }
-        for m in try contexto.fetch(FetchDescriptor<Restaurante>()) where compartible(m) { meter(RestauranteRemoto(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Restaurante>()) {
+            guard compartible(m) else { excluir(.restaurantes, m.id); continue }
+            meter(RestauranteRemoto(m, usuario: usuario))
+        }
         let listas = try contexto.fetch(FetchDescriptor<Lista>())
         for m in listas { meter(ListaRemota(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Visita>()) where m.estado == .valorada { meter(VisitaRemota(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Plato>()) where m.visita?.estado == .valorada { meter(PlatoRemoto(m, usuario: usuario)) }
-        for m in try contexto.fetch(FetchDescriptor<Foto>()) where m.visita?.estado == .valorada { meter(FotoRemota(m, usuario: usuario)) }
+        for m in try contexto.fetch(FetchDescriptor<Visita>()) {
+            guard m.estado == .valorada else { excluir(.visitas, m.id); continue }
+            if let pago = m.pago { pagos[ClaveFila(m.id).texto] = pago.id }
+            meter(VisitaRemota(m, usuario: usuario))
+        }
+        for m in try contexto.fetch(FetchDescriptor<Plato>()) {
+            guard m.visita?.estado == .valorada else { excluir(.platos, m.id); continue }
+            meter(PlatoRemoto(m, usuario: usuario))
+        }
+        for m in try contexto.fetch(FetchDescriptor<Foto>()) {
+            guard m.visita?.estado == .valorada else { excluir(.fotos, m.id); continue }
+            meter(FotoRemota(m, usuario: usuario))
+        }
         for lista in listas {
             for restaurante in lista.restaurantes ?? [] {
                 meter(ListaRestauranteRemota(lista: lista, restaurante: restaurante, usuario: usuario))
             }
         }
-        return filas
+        return (filas, privadas, pagos)
     }
 
     // MARK: - Bajada
@@ -400,7 +409,7 @@ public final class MotorSincronizacion {
 
     /// Cambios en el orden de las claves externas. Las fotos suben antes su imagen.
     func subirCambios() async throws {
-        let locales = try instantanea()
+        let locales = try instantanea().filas
         for tabla in TablaRemota.ordenSubida {
             try Task.checkCancellation()
             let filas = locales[tabla] ?? [:]

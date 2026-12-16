@@ -80,8 +80,10 @@ public enum FiltroSitios {
             .split(whereSeparator: { !($0.isLetter || $0.isNumber) })
             .map(String.init)
         if tokens.contains(where: palabrasTienda.contains) { return true }
-        let unido = tokens.joined(separator: " ")
-        if frasesTienda.contains(where: { unido.contains($0) || plano.contains($0) }) { return true }
+        // Comparar palabras completas. «La Trastienda del Cuatro» contiene «tienda de»
+        // dentro de dos palabras distintas y es un restaurante válido.
+        let unido = " " + tokens.joined(separator: " ") + " "
+        if frasesTienda.contains(where: { unido.contains(" " + $0 + " ") }) { return true }
         // Gasolineras, farmacias, súper grandes… ya están en el clasificador de pagos.
         return ClasificadorComercio.esNoRestauracion(LimpiadorComercio.limpiar(nombre))
     }

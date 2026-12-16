@@ -3,6 +3,8 @@
 - **Estado:** aceptada (21 de octubre de 2026)
 - **Depende de:** [0001 · Servidor propio con Supabase](0001-servidor-propio-supabase.md)
 
+> La [decisión 0005](0005-captura-privada.md) actualiza el alcance de las filas que se sincronizan. Las señales de captura y los borradores permanecen en el dispositivo.
+
 ## Contexto
 
 La app lee y escribe siempre en SwiftData (una base por cuenta, `Rico-<usuario>.store`). Con sesión iniciada, los datos tienen que llegar al servidor y bajar a otros iPhone de la misma cuenta sin bloquear nunca la interfaz y funcionando sin conexión. El esquema del servidor ya está preparado: todas las tablas tienen `usuario_id`, RLS «solo el dueño», `actualizado_en` que fija un disparador al crear y al editar, y `borrado_en` para el borrado lógico.

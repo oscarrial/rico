@@ -197,6 +197,7 @@ struct SincronizacionTests {
         try contexto.save()
         try await motor.sincronizar()
         #expect(servidor.subidas.isEmpty)
+        #expect(servidor.imagenes.isEmpty)
         #expect(try !motor.hayPendientes())
         visita.estado = .valorada
         try contexto.save()
@@ -204,6 +205,25 @@ struct SincronizacionTests {
         #expect(servidor.todas(VisitaRemota.self).count == 1)
         #expect(servidor.todas(PagoRemoto.self).isEmpty)
         #expect(servidor.todas(AliasRemoto.self).isEmpty)
+    }
+
+    @Test func noBorraFilasAntiguasAlRetirarLaSincronizacionDeBorradores() async throws {
+        let visita = try visitaCompleta(en: contexto)
+        visita.estado = .borrador
+        let fila = VisitaRemota(visita, usuario: usuario)
+        servidor.escribir(fila)
+        let marca = RegistroSincronizado(tabla: TablaRemota.visitas.rawValue, clave: fila.clave.texto)
+        marca.huella = "version-anterior"
+        contexto.insert(marca)
+        try contexto.save()
+        try await motor.sincronizar()
+        #expect(servidor.borradas.isEmpty)
+        #expect(servidor.subidas.isEmpty)
+        #expect(try !motor.hayPendientes())
+        #expect(try contexto.fetchCount(FetchDescriptor<Visita>()) == 1)
+        let (otro, motorNuevo) = try otroDispositivo()
+        try await motorNuevo.sincronizar()
+        #expect(try otro.fetchCount(FetchDescriptor<Visita>()) == 0)
     }
 
     @Test func subeLoNuevo() async throws {
