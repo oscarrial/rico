@@ -39,6 +39,7 @@ end
 
 app = get("apps", {"filter[bundleId]" => "es.rico.app"}).fetch(0)
 id = app.fetch("id")
+abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
 if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
@@ -47,12 +48,14 @@ if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
   exit
 end
 get("apps/#{id}/appInfos").each do |info|
+  puts "Categoría #{get("appInfos/#{info['id']}/primaryCategory")&.fetch("id")}"
   puts info["attributes"].slice("appStoreState","state","appInfoState")
   get("appInfos/#{info['id']}/appInfoLocalizations").each do |l|
     puts l["attributes"].slice("name","locale","subtitle","privacyPolicyUrl")
   end
 end
 versions.each do |v|
+  puts "Compilación elegida #{get("appStoreVersions/#{v['id']}/build")&.dig("attributes","version")}"
   puts v["attributes"].slice("versionString", "appStoreState", "releaseType")
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
     a = loc["attributes"]

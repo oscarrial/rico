@@ -39,14 +39,24 @@ def preparar(id, versiones, solo_texto: false)
   editables = versiones.select { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
   abort("Se requiere una sola versión iOS en preparación") unless editables.one?
   version = editables.first
+  abort("Versión imprevista") unless version.dig("attributes","versionString") == "1.0"
   loc = get("appStoreVersions/#{version['id']}/appStoreVersionLocalizations").find { |v| v.dig("attributes","locale") == "es-ES" }
   abort("Falta la localización es-ES") unless loc
   texto = JSON.parse(File.read("marketing/app-store/es-ES.json"))
   if solo_texto
-    abort("Versión imprevista") unless version.dig("attributes","versionString") == "1.0"
+    if version.dig("attributes","releaseType") == "AFTER_APPROVAL"
+      actualizar(version, releaseType: "MANUAL")
+      puts "Publicación manual"
+    end
     completar(loc, texto.slice("description","keywords","promotionalText"))
     info = get("apps/#{id}/appInfos").find { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
     if info
+      if get("appInfos/#{info['id']}/primaryCategory").nil?
+        cat = get("appCategories/FOOD_AND_DRINK")
+        request(Net::HTTP::Patch, "appInfos/#{info['id']}", {}, info.slice("type","id").merge(
+          relationships: {primaryCategory: {data: cat.slice("type","id")}}))
+        puts "Categoría Comida y bebida"
+      end
       idioma = get("appInfos/#{info['id']}/appInfoLocalizations").find { |v| v.dig("attributes","locale") == "es-ES" }
       completar(idioma, texto.slice("subtitle")) if idioma
     end

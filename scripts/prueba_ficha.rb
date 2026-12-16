@@ -39,7 +39,7 @@ Dir.mktmpdir do |dir|
     nombres.each do |n|
       File.binwrite("build/ficha/capturas/#{n}.png", [137,80,78,71,13,10,26,10].pack("C*") + 0.chr * 8 + [1320,2868,8,2].pack("NNCC"))
     end
-    preparar("app", [{"id"=>"v","attributes"=>{"appStoreState"=>"PREPARE_FOR_SUBMISSION"}}])
+    preparar("app", [{"id"=>"v","attributes"=>{"appStoreState"=>"PREPARE_FOR_SUBMISSION","versionString"=>"1.0"}}])
     raise unless $subidas.size == nombres.size
   end
 end

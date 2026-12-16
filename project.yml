@@ -41,6 +41,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Rico
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleDevelopmentRegion: es
         CFBundleLocalizations: [es]
         UILaunchScreen:
