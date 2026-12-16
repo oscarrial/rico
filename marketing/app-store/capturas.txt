@@ -1,0 +1,5 @@
+diario-light
+valorar-light
+ficha-dark
+listas-light
+resumen-dark

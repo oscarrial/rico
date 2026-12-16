@@ -16,10 +16,16 @@ der = key.sign("SHA256", msg)
 sig = OpenSSL::ASN1.decode(der).value.map { |v| v.value.to_s(2).rjust(32, 0.chr) }.join
 TOKEN = msg + "." + b64(sig)
 
-def get(path, query = {})
+def request(method, path, query = {}, data = nil)
   url = URI("https://api.appstoreconnect.apple.com/v1/" + path)
   url.query = URI.encode_www_form(query) unless query.empty?
-  res = Net::HTTP.get_response(url, {"Authorization" => "Bearer " + TOKEN})
+  req = method.new(url)
+  req["Authorization"] = "Bearer " + TOKEN
+  if data
+    req["Content-Type"] = "application/json"
+    req.body = JSON.generate(data: data)
+  end
+  res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
     abort("Apple HTTP #{res.code} #{error['code']} #{error['title']} #{error['detail'].to_s.slice(0,200)}")
@@ -27,10 +33,20 @@ def get(path, query = {})
   JSON.parse(res.body).fetch("data")
 end
 
+def get(path, query = {})
+  request(Net::HTTP::Get, path, query)
+end
+
 app = get("apps", {"filter[bundleId]" => "es.rico.app"}).fetch(0)
 id = app.fetch("id")
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
-get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3}).each do |v|
+versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["preparar_ficha"]
+  require_relative "ficha"
+  preparar(id, versions)
+  exit
+end
+versions.each do |v|
   puts v["attributes"].slice("versionString", "appStoreState", "releaseType")
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
     a = loc["attributes"]

@@ -16,6 +16,11 @@ on:
         options:
           - consultar
           - subir
+          - preparar_ficha
+      capturas:
+        description: Número de ejecución de Capturas Pro Max para preparar_ficha
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -30,12 +35,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verificar sintaxis y ensayar la ficha sin acceso a Apple
+        run: |
+          ruby -c scripts/app_store.rb
+          ruby scripts/prueba_ficha.rb
       - name: Consultar estado de Rico sin cambiar la ficha
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: ruby scripts/app_store.rb
+  ficha:
+    if: inputs.tarea == 'preparar_ficha'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Descargar las capturas revisadas de esta rama
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.capturas }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          test "$(gh run view "$RUN_ID" --json workflowName,conclusion,headBranch --jq '[.workflowName,.conclusion,.headBranch] | join("/")')" = "Capturas/success/$GITHUB_REF_NAME"
+          gh run download "$RUN_ID" -n capturas --dir build/ficha
+      - name: Completar campos vacíos y añadir capturas al borrador español
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ruby scripts/app_store.rb preparar_ficha
   subir:
     if: inputs.tarea == 'subir'
     name: Subir a TestFlight
