@@ -5,6 +5,11 @@ name: Capturas
 # sin Xcode: gh workflow run capturas.yml --ref <rama> y descarga el artefacto «capturas».
 on:
   workflow_dispatch:
+    inputs:
+      tienda:
+        type: boolean
+        description: Capturas de iPhone Pro Max para la ficha de App Store
+        default: false
   push:
     branches: [capturas, diseno]
 
@@ -12,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: capturas-${{ github.ref }}
+  group: capturas-${{ github.ref }}-${{ inputs.tienda }}
   cancel-in-progress: true
 
 jobs:
@@ -46,10 +51,12 @@ jobs:
           key: spm-${{ hashFiles('Config/Package.resolved') }}
 
       - name: Arrancar el simulador
+        env:
+          TIENDA: ${{ inputs.tienda }}
         run: |
           # El iPhone Pro más nuevo con el iOS más reciente instalado (iOS 26: Liquid Glass).
           SIMULADOR=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys, re
+          import json, sys, re, os
           datos = json.load(sys.stdin)["devices"]
           def version(runtime):
               m = re.search(r"iOS-(\d+)-(\d+)", runtime)
@@ -57,6 +64,8 @@ jobs:
           candidatos = []
           for runtime, dispositivos in datos.items():
               for d in dispositivos:
+                  if os.environ.get("TIENDA") == "true" and "Pro Max" not in d["name"]:
+                      continue
                   if d["name"].startswith("iPhone"):
                       candidatos.append((version(runtime), "Pro" in d["name"] and "Max" not in d["name"], d["name"], d["udid"]))
           candidatos.sort(reverse=True)
@@ -101,6 +110,11 @@ jobs:
               xcrun simctl io "$SIMULADOR" screenshot "capturas/${pantalla}-${modo}.png"
             done
           done
+          if [ "${{ inputs.tienda }}" = "true" ]; then
+            for imagen in capturas/*.png; do
+              sips -g pixelWidth -g pixelHeight -g hasAlpha "$imagen"
+            done
+          fi
           ls -la capturas
 
       - name: Subir capturas
