@@ -1,0 +1,5 @@
+Prueba a guardar una comida solo con estrellas. Después añade un plato y búscalo en el diario. Comprueba qué pasa si corriges el restaurante antes de guardar.
+
+En Cuenta → Avisos de visitas, envía un aviso de prueba. En Atajos, ejecuta «Probar conexión con Rico» y vuelve a la guía. Prueba «Apuntar aquí» sin pagar. Si usas la automatización de Cartera, comprueba si reconoce el sitio y si recibes un único aviso.
+
+Cuéntanos qué paso falló, tu versión de iOS y si la sugerencia acertó. Evita adjuntar recibos, importes, ubicaciones exactas, contraseñas o datos de tarjetas.

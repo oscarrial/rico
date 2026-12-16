@@ -1,0 +1,9 @@
+Rico is a private restaurant journal. The sample rating is available from the sign-in screen without an account. Sign in with the dedicated review account supplied in App Review Information to save visits and use sync.
+
+To test the core flow, open Diario, tap the add button, search for a restaurant, select it, choose a star rating and save. Add a dish and look it up from Diario. Tap the visit to read or edit it. A payment and location permission are both optional.
+
+In Cuenta > Avisos de visitas, allow notifications and send a test notification. The separate Shortcuts action “Probar conexión con Rico” tests the connection without making a purchase or saving a visit. “Apuntar aquí” opens manual entry. The optional “Registrar pago” action uses merchant and amount supplied by a user-configured Wallet transaction automation. Rico does not access the user's bank account or read Wallet history. A matching suggestion must be confirmed before it syncs.
+
+Optional background visit detection uses Core Location visit monitoring when Always access is granted. The core journal works without this permission.
+
+Premium is optional. The annual and monthly products unlock additional photos, lists and yearly statistics. The payment capture feature is available without a subscription.
