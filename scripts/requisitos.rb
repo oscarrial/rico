@@ -4,6 +4,10 @@ require "bigdecimal"
 def precio_gratis(id)
   ruta = "apps/#{id}/appPriceSchedule"
   tarifa = get(ruta)
+  if tarifa
+    anterior = "appPriceSchedules/#{tarifa.fetch('id')}"
+    tarifa = nil if %w[manualPrices automaticPrices].all? { |tipo| get("#{anterior}/#{tipo}", {"limit"=>1}).empty? }
+  end
   unless tarifa
     puntos = get("apps/#{id}/appPricePoints", {"filter[territory]"=>"ESP", "limit"=>200})
     gratis = puntos.find { |p| BigDecimal(p.dig("attributes","customerPrice")).zero? }
@@ -24,9 +28,11 @@ def precio_gratis(id)
     filas = get("#{base}/automaticPrices", {"include"=>"appPricePoint,territory","limit"=>3})
     puts "Automáticos #{filas.size}"
   end
+  abort("Aún sin precios efectivos") if filas.empty?
   filas.each do |f|
     punto = f.dig("relationships","appPricePoint","data","id")
     valor = get("appPricePoints/#{punto}").dig("attributes","customerPrice")
+    abort("Precio de descarga inesperado") unless BigDecimal(valor).zero?
     puts "Descarga #{f.dig('relationships','territory','data','id')} #{valor}"
   end
 end
@@ -49,6 +55,7 @@ def clasificar(id)
   final = get(ruta).fetch("attributes")
   puts final.slice("alcoholTobaccoOrDrugUseOrReferences","ageRatingOverrideV2")
   puts "Clasificación: sin respuesta #{campos.keys.select { |k| final[k].nil? }}"
+  final["alcoholTobaccoOrDrugUseOrReferences"] = "INFREQUENT" if final["alcoholTobaccoOrDrugUseOrReferences"] == "INFREQUENT_OR_MILD"
   puts "Respuestas diferentes #{campos.select { |k,v| final[k] != v }.keys}"
   puts get("appInfos/#{info['id']}").fetch("attributes").slice("appStoreAgeRating","appStoreAgeRatingV2")
 end
