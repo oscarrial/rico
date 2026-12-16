@@ -46,6 +46,18 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["derechos"]
+  abort("Se requiere la primera versión en borrador") unless versions.one? && versions.first.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION"
+  require_relative "ficha"
+  valor = "USES_THIRD_PARTY_CONTENT"
+  estado = get("apps/#{id}").dig("attributes","contentRightsDeclaration")
+  abort("Declaración previa diferente") if estado && estado != valor
+  actualizar(app, contentRightsDeclaration: valor) unless estado == valor
+  final = get("apps/#{id}").dig("attributes","contentRightsDeclaration")
+  abort("Declaración sin verificar") unless final == valor
+  puts "Derechos de contenido verificados #{final}"
+  exit
+end
 if ARGV == ["requisitos"]
   abort("Se requiere la primera versión en borrador") unless versions.one? && versions.first.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION"
   require_relative "ficha"
