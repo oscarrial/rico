@@ -17,11 +17,17 @@ def precio_gratis(id)
   end
   base = "appPriceSchedules/#{tarifa.fetch('id')}"
   territorio = get("#{base}/baseTerritory").fetch("id")
-  filas = get("#{base}/manualPrices", {"filter[territory]"=>territorio, "include"=>"appPricePoint"})
+  puts "País base #{territorio}"
+  filas = get("#{base}/manualPrices", {"include"=>"appPricePoint,territory","limit"=>5})
+  puts "Manuales #{filas.size}"
+  if filas.empty?
+    filas = get("#{base}/automaticPrices", {"include"=>"appPricePoint,territory","limit"=>3})
+    puts "Automáticos #{filas.size}"
+  end
   filas.each do |f|
     punto = f.dig("relationships","appPricePoint","data","id")
     valor = get("appPricePoints/#{punto}").dig("attributes","customerPrice")
-    puts "Descarga #{territorio} #{valor}"
+    puts "Descarga #{f.dig('relationships','territory','data','id')} #{valor}"
   end
 end
 
@@ -41,6 +47,7 @@ def clasificar(id)
   faltan = campos.select { |k, _| declaracion.dig("attributes",k).nil? }
   actualizar(declaracion, faltan) unless faltan.empty?
   final = get(ruta).fetch("attributes")
+  puts final.slice("alcoholTobaccoOrDrugUseOrReferences","ageRatingOverrideV2")
   puts "Clasificación: sin respuesta #{campos.keys.select { |k| final[k].nil? }}"
   puts "Respuestas diferentes #{campos.select { |k,v| final[k] != v }.keys}"
   puts get("appInfos/#{info['id']}").fetch("attributes").slice("appStoreAgeRating","appStoreAgeRatingV2")
