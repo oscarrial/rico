@@ -16,7 +16,7 @@ der = key.sign("SHA256", msg)
 sig = OpenSSL::ASN1.decode(der).value.map { |v| v.value.to_s(2).rjust(32, 0.chr) }.join
 TOKEN = msg + "." + b64(sig)
 
-def request(method, path, query = {}, data = nil)
+def request(method, path, query = {}, data = nil, included: nil)
   version = path.start_with?("appAvailabilities/") || path == "appAvailabilities" ? "v2" : "v1"
   url = URI("https://api.appstoreconnect.apple.com/#{version}/" + path)
   url.query = URI.encode_www_form(query) unless query.empty?
@@ -24,13 +24,14 @@ def request(method, path, query = {}, data = nil)
   req["Authorization"] = "Bearer " + TOKEN
   if data
     req["Content-Type"] = "application/json"
-    req.body = JSON.generate(data: data)
+    req.body = JSON.generate({data: data, included: included}.compact)
   end
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
+  return nil if res.code == "404" && method == Net::HTTP::Get && path == "apps/6825235952/appAvailabilityV2"
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
-    puts error["detail"].to_s[0,220] if ARGV.first == "arte" || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
-    abort("Apple HTTP #{res.code} #{error['code']} #{error['title']}")
+    puts error["detail"].to_s[0,220] if %w[arte excluir_china].include?(ARGV.first) || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
+    abort("#{method} #{path.split('/').last} Apple HTTP #{res.code} #{error['code']} #{error['title']}")
   end
   JSON.parse(res.body).fetch("data")
 end
