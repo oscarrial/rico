@@ -35,13 +35,23 @@ def subir_captura(grupo, nombre, bytes)
   puts "Transferida #{nombre}"
 end
 
-def preparar(id, versiones)
+def preparar(id, versiones, solo_texto: false)
   editables = versiones.select { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
   abort("Se requiere una sola versión iOS en preparación") unless editables.one?
   version = editables.first
   loc = get("appStoreVersions/#{version['id']}/appStoreVersionLocalizations").find { |v| v.dig("attributes","locale") == "es-ES" }
   abort("Falta la localización es-ES") unless loc
   texto = JSON.parse(File.read("marketing/app-store/es-ES.json"))
+  if solo_texto
+    abort("Versión imprevista") unless version.dig("attributes","versionString") == "1.0"
+    completar(loc, texto.slice("description","keywords","promotionalText"))
+    info = get("apps/#{id}/appInfos").find { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
+    if info
+      idioma = get("appInfos/#{info['id']}/appInfoLocalizations").find { |v| v.dig("attributes","locale") == "es-ES" }
+      completar(idioma, texto.slice("subtitle")) if idioma
+    end
+    return
+  end
   imagenes = {}
   File.readlines("marketing/app-store/capturas.txt", chomp: true).each_with_index do |nombre, i|
     abort("Nombre incorrecto") unless nombre.match?(/^[a-z]+-(light|dark)$/)
@@ -79,7 +89,7 @@ def preparar(id, versiones)
     estados = filas.map { |f| f.dig("attributes","assetDeliveryState","state") }
     abort("Apple rechazó una captura") if estados.include?("FAILED")
     if estados.count("COMPLETE") == imagenes.size
-      puts "Capturas procesadas por Apple: #{imagenes.size}"
+      puts "Capturas en estado COMPLETE: #{imagenes.size}"
       return
     end
     sleep 5

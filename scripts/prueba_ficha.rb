@@ -1,4 +1,5 @@
 # Ensayo local, sin red ni credenciales.
+puts "SIMULACIÓN SIN CONEXIÓN"
 require "tmpdir"
 require "json"
 require_relative "ficha"

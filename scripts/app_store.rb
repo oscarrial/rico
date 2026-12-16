@@ -41,10 +41,16 @@ app = get("apps", {"filter[bundleId]" => "es.rico.app"}).fetch(0)
 id = app.fetch("id")
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
-if ARGV == ["preparar_ficha"]
+if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
   require_relative "ficha"
-  preparar(id, versions)
+  preparar(id, versions, solo_texto: ARGV == ["textos"])
   exit
+end
+get("apps/#{id}/appInfos").each do |info|
+  puts info["attributes"].slice("appStoreState","state","appInfoState")
+  get("appInfos/#{info['id']}/appInfoLocalizations").each do |l|
+    puts l["attributes"].slice("name","locale","subtitle","privacyPolicyUrl")
+  end
 end
 versions.each do |v|
   puts v["attributes"].slice("versionString", "appStoreState", "releaseType")

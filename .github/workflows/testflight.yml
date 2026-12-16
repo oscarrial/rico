@@ -16,6 +16,7 @@ on:
         options:
           - consultar
           - subir
+          - textos
           - preparar_ficha
       capturas:
         description: Número de ejecución de Capturas Pro Max para preparar_ficha
@@ -31,7 +32,7 @@ concurrency:
 
 jobs:
   consultar:
-    if: inputs.tarea == 'consultar'
+    if: inputs.tarea == 'consultar' || inputs.tarea == 'textos'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -39,12 +40,12 @@ jobs:
         run: |
           ruby -c scripts/app_store.rb
           ruby scripts/prueba_ficha.rb
-      - name: Consultar estado de Rico sin cambiar la ficha
+      - name: Gestionar ficha de Rico según la acción seleccionada
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: ruby scripts/app_store.rb
+        run: ruby scripts/app_store.rb "${{ inputs.tarea }}"
   ficha:
     if: inputs.tarea == 'preparar_ficha'
     runs-on: ubuntu-latest
