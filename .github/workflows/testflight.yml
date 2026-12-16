@@ -17,7 +17,12 @@ on:
           - consultar
           - subir
           - textos
+          - vincular
           - preparar_ficha
+      compilacion:
+        description: Número de compilación ya procesada para vincular al borrador
+        type: string
+        required: false
       capturas:
         description: Número de ejecución de Capturas Pro Max para preparar_ficha
         type: string
@@ -32,7 +37,7 @@ concurrency:
 
 jobs:
   consultar:
-    if: inputs.tarea == 'consultar' || inputs.tarea == 'textos'
+    if: inputs.tarea == 'consultar' || inputs.tarea == 'textos' || inputs.tarea == 'vincular'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -45,7 +50,9 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: ruby scripts/app_store.rb "${{ inputs.tarea }}"
+          NUMERO: ${{ inputs.compilacion }}
+          TAREA: ${{ inputs.tarea }}
+        run: ruby scripts/app_store.rb "$TAREA"
   ficha:
     if: inputs.tarea == 'preparar_ficha'
     runs-on: ubuntu-latest

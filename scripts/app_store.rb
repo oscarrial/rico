@@ -42,6 +42,26 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["vincular"]
+  numero = ENV.fetch("NUMERO")
+  abort("Número no válido") unless numero.match?(/^[0-9]+$/)
+  v = versions.find { |f| f.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" && f.dig("attributes","versionString") == "1.0" }
+  abort("Falta el borrador") unless v
+  ruta = "appStoreVersions/#{v['id']}"
+  builds = get("builds", {"filter[app]" => id, "filter[version]" => numero, "filter[processingState]" => "VALID"})
+  b = builds.find do |fila|
+    !fila.dig("attributes","expired") && get("builds/#{fila['id']}/preReleaseVersion").dig("attributes","version") == "1.0"
+  end
+  abort("Compilación todavía no válida") unless b
+  actual = get("#{ruta}/build")
+  abort("Hay otra compilación elegida") if actual && actual["id"] != b["id"]
+  unless actual
+    request(Net::HTTP::Patch, ruta, {}, v.slice("type","id").merge(relationships: {build: {data: b.slice("type","id")}}))
+  end
+  abort("No se pudo confirmar la selección") unless get("#{ruta}/build")["id"] == b["id"]
+  puts "Compilación elegida #{numero}"
+  exit
+end
 if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
   require_relative "ficha"
   preparar(id, versions, solo_texto: ARGV == ["textos"])
