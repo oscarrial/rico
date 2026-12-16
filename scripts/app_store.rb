@@ -1,4 +1,4 @@
-# Consulta únicamente el estado de distribución. No registra credenciales ni datos de contacto.
+# Gestiona el borrador de Rico sin registrar credenciales ni datos de contacto.
 require "openssl"
 require "json"
 require "net/http"
@@ -28,6 +28,7 @@ def request(method, path, query = {}, data = nil)
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
+    puts error["detail"].to_s[0,220] if ARGV == ["arte"]
     abort("Apple HTTP #{res.code} #{error['code']} #{error['title']}")
   end
   JSON.parse(res.body).fetch("data")
@@ -42,6 +43,12 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["arte"]
+  require_relative "ficha"
+  require_relative "arte"
+  cargar_arte(id, versions)
+  exit
+end
 if ARGV == ["vincular"]
   numero = ENV.fetch("NUMERO")
   abort("Número no válido") unless numero.match?(/^[0-9]+$/)

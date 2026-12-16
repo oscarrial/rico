@@ -22,6 +22,12 @@ end
 
 def subir_captura(grupo, nombre, bytes)
   fila = crear("appScreenshots", {fileName: nombre, fileSize: bytes.bytesize}, "appScreenshotSet", grupo)
+  transferir(fila, nombre, bytes)
+  actualizar(fila, uploaded: true, sourceFileChecksum: Digest::MD5.hexdigest(bytes))
+  puts "Transferida #{nombre}"
+end
+
+def transferir(fila, nombre, bytes)
   fila.fetch("attributes").fetch("uploadOperations").each do |op|
     url = URI(op.fetch("url"))
     abort("Operación de subida inesperada") unless url.scheme == "https" && op["method"] == "PUT"
@@ -31,8 +37,6 @@ def subir_captura(grupo, nombre, bytes)
     res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
     abort("Transferencia incompleta #{nombre}") unless res.is_a?(Net::HTTPSuccess)
   end
-  actualizar(fila, uploaded: true, sourceFileChecksum: Digest::MD5.hexdigest(bytes))
-  puts "Transferida #{nombre}"
 end
 
 def preparar(id, versiones, solo_texto: false)
