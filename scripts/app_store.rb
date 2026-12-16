@@ -28,7 +28,7 @@ def request(method, path, query = {}, data = nil)
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
-    puts error["detail"].to_s[0,220] if %w[arte premium].include?(ARGV.first)
+    puts error["detail"].to_s[0,220] if ARGV.first == "arte" || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
     abort("Apple HTTP #{res.code} #{error['code']} #{error['title']}")
   end
   JSON.parse(res.body).fetch("data")

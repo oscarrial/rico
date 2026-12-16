@@ -7,7 +7,16 @@ def preparar_premium(id, versiones)
   loc = get("#{ruta}/appStoreVersionLocalizations").find { |f| f.dig("attributes","locale") == "es-ES" }
   completar(v, {"copyright" => "2026 Intelia Solutions, S.L."})
   completar(loc, {"supportUrl" => "https://intelia-group.com/#contacto"})
-  completar(get("#{ruta}/appStoreReviewDetail"), {"contactEmail" => "info@intelia-group.com"})
+  if !ENV.fetch("RICO_REVISION", "").empty?
+    nombre, apellidos, telefono = ENV.fetch("RICO_REVISION").strip.split("|")
+    abort("Formato incorrecto") unless telefono&.match?(/^\+34[0-9]{9}$/)
+    campos = {"contactEmail" => "info@intelia-group.com", "contactFirstName" => nombre,
+              "contactLastName" => apellidos, "contactPhone" => telefono}
+    completar(get("#{ruta}/appStoreReviewDetail"), campos)
+    datos = get("#{ruta}/appStoreReviewDetail").fetch("attributes")
+    abort("Datos por verificar") unless campos.all? { |k, v| datos[k] == v }
+    puts "Contacto de revisión verificado"
+  end
 
   grupos = get("apps/#{id}/subscriptionGroups")
   grupo = grupos.find { |g| g.dig("attributes","referenceName") == "Rico Premium" }
