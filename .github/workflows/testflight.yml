@@ -52,7 +52,6 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          RICO_REVISION: ${{ inputs.tarea == 'premium' && secrets.RICO_REVISION_TEMP_498026 || '' }}
           NUMERO: ${{ inputs.compilacion }}
           TAREA: ${{ inputs.tarea }}
         run: ruby scripts/app_store.rb "$TAREA"

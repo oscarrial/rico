@@ -105,6 +105,9 @@ versions.each do |v|
   campos = %w[contactFirstName contactLastName contactPhone contactEmail demoAccountName demoAccountPassword notes]
   puts "Campos de revisión vacíos #{campos.select { |k| review&.dig('attributes', k).to_s.empty? }.join(', ')}"
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
+    get("appStoreVersionLocalizations/#{loc['id']}/placements").each do |e|
+      puts e["attributes"].slice("placementType","state") unless e.dig("attributes","placementType") == "APP_SCREENSHOT"
+    end
     a = loc["attributes"]
     puts "#{a['locale']} campos presentes #{a.select { |_, val| !val.to_s.empty? }.keys.join(', ')}"
     get("appStoreVersionLocalizations/#{loc['id']}/appScreenshotSets").each do |set|
@@ -118,5 +121,6 @@ end
 grupos = get("apps/#{id}/subscriptionGroups")
 puts "Grupos de suscripción #{grupos.size}"
 grupos.each do |g|
+  puts "Grupo #{g.dig('attributes','referenceName')}"
   get("subscriptionGroups/#{g['id']}/subscriptions").each { |s| puts s["attributes"].slice("productId","state") }
 end

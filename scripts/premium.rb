@@ -7,17 +7,6 @@ def preparar_premium(id, versiones)
   loc = get("#{ruta}/appStoreVersionLocalizations").find { |f| f.dig("attributes","locale") == "es-ES" }
   completar(v, {"copyright" => "2026 Intelia Solutions, S.L."})
   completar(loc, {"supportUrl" => "https://intelia-group.com/#contacto"})
-  if !ENV.fetch("RICO_REVISION", "").empty?
-    nombre, apellidos, telefono = ENV.fetch("RICO_REVISION").strip.split("|")
-    abort("Formato incorrecto") unless telefono&.match?(/^\+34[0-9]{9}$/)
-    campos = {"contactEmail" => "info@intelia-group.com", "contactFirstName" => nombre,
-              "contactLastName" => apellidos, "contactPhone" => telefono}
-    completar(get("#{ruta}/appStoreReviewDetail"), campos)
-    datos = get("#{ruta}/appStoreReviewDetail").fetch("attributes")
-    abort("Datos por verificar") unless campos.all? { |k, v| datos[k] == v }
-    puts "Contacto de revisión verificado"
-  end
-
   grupos = get("apps/#{id}/subscriptionGroups")
   grupo = grupos.find { |g| g.dig("attributes","referenceName") == "Rico Premium" }
   abort("Revisar el catálogo existente") if !grupo && !grupos.empty?
@@ -31,7 +20,7 @@ def preparar_premium(id, versiones)
     producto = "es.rico.app.premium.#{nombre}"
     plan = get("#{base}/subscriptions").find { |f| f.dig("attributes","productId") == producto }
     plan ||= crear("subscriptions", {name: "Rico Premium #{nombre}", productId: producto,
-      subscriptionPeriod: periodo, groupLevel: nivel, familySharable: false}, "group", grupo)
+      subscriptionPeriod: periodo}, "group", grupo)
     abort("Periodo distinto") unless plan.dig("attributes","subscriptionPeriod") == periodo
     sub = "subscriptions/#{plan['id']}"
     puts "#{producto} #{plan.dig('attributes','state')}"
