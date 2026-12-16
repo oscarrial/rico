@@ -60,6 +60,16 @@ if ARGV == ["vincular"]
   end
   abort("No se pudo confirmar la selección") unless get("#{ruta}/build")["id"] == b["id"]
   puts "Compilación elegida #{numero}"
+  require_relative "ficha"
+  ruta_notas = "builds/#{b['id']}/betaBuildLocalizations"
+  nota = get(ruta_notas).find { |f| f.dig("attributes","locale") == "es-ES" }
+  texto = File.read("marketing/app-store/testflight.txt").strip
+  if nota
+    completar(nota, {"whatsNew" => texto})
+  else
+    crear("betaBuildLocalizations", {locale: "es-ES", whatsNew: texto}, "build", b)
+  end
+  puts "Notas de TestFlight verificadas" if get(ruta_notas).any? { |f| f.dig("attributes","whatsNew") == texto }
   exit
 end
 if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
