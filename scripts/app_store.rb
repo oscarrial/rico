@@ -18,6 +18,7 @@ TOKEN = msg + "." + b64(sig)
 
 def request(method, path, query = {}, data = nil, included: nil)
   version = path.start_with?("appAvailabilities/") || path == "appAvailabilities" ? "v2" : "v1"
+  version = "v3" if path.start_with?("appPricePoints/")
   url = URI("https://api.appstoreconnect.apple.com/#{version}/" + path)
   url.query = URI.encode_www_form(query) unless query.empty?
   req = method.new(url)
@@ -27,10 +28,10 @@ def request(method, path, query = {}, data = nil, included: nil)
     req.body = JSON.generate({data: data, included: included}.compact)
   end
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
-  return nil if res.code == "404" && method == Net::HTTP::Get && path == "apps/6825235952/appAvailabilityV2"
+  return nil if res.code == "404" && method == Net::HTTP::Get && %w[apps/6825235952/appAvailabilityV2 apps/6825235952/appPriceSchedule].include?(path)
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
-    puts error["detail"].to_s[0,220] if %w[arte excluir_china].include?(ARGV.first) || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
+    puts error["detail"].to_s[0,220] if %w[arte excluir_china requisitos].include?(ARGV.first) || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
     abort("#{method} #{path.split('/').last} Apple HTTP #{res.code} #{error['code']} #{error['title']}")
   end
   JSON.parse(res.body).fetch("data")
@@ -45,6 +46,14 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["requisitos"]
+  abort("Se requiere la primera versión en borrador") unless versions.one? && versions.first.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION"
+  require_relative "ficha"
+  require_relative "requisitos"
+  precio_gratis(id)
+  clasificar(id)
+  exit
+end
 if ARGV == ["excluir_china"]
   require_relative "territorios"
   excluir_china(id)
