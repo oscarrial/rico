@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: testflight
+  group: ${{ inputs.tarea == 'subir' && 'testflight' || 'ficha-app-store' }}
   cancel-in-progress: false
 
 jobs:

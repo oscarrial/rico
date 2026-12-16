@@ -83,12 +83,6 @@ def preparar(id, versiones, solo_texto: false)
     datos = imagenes[a["fileName"]]
     abort("El grupo ya contiene otras capturas. Se conservan.") unless datos && Digest::MD5.hexdigest(datos) == a["sourceFileChecksum"]
   end
-  completar(loc, texto.slice("description","keywords","promotionalText"))
-  info = get("apps/#{id}/appInfos").find { |v| v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" }
-  if info
-    idioma = get("appInfos/#{info['id']}/appInfoLocalizations").find { |v| v.dig("attributes","locale") == "es-ES" }
-    completar(idioma, texto.slice("subtitle")) if idioma
-  end
   grupo ||= crear("appScreenshotSets", {screenshotDisplayType: tipo}, "appStoreVersionLocalization", loc)
   imagenes.each do |nombre, bytes|
     next if existentes.any? { |e| e.dig("attributes","fileName") == nombre }

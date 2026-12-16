@@ -28,7 +28,7 @@ def request(method, path, query = {}, data = nil)
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
-    abort("Apple HTTP #{res.code} #{error['code']} #{error['title']} #{error['detail'].to_s.slice(0,200)}")
+    abort("Apple HTTP #{res.code} #{error['code']} #{error['title']}")
   end
   JSON.parse(res.body).fetch("data")
 end
@@ -77,6 +77,10 @@ end
 versions.each do |v|
   puts "Compilación elegida #{get("appStoreVersions/#{v['id']}/build")&.dig("attributes","version")}"
   puts v["attributes"].slice("versionString", "appStoreState", "releaseType")
+  puts "Copyright presente #{!v.dig('attributes','copyright').to_s.empty?}"
+  review = get("appStoreVersions/#{v['id']}/appStoreReviewDetail")
+  campos = %w[contactFirstName contactLastName contactPhone contactEmail demoAccountName demoAccountPassword notes]
+  puts "Campos de revisión vacíos #{campos.select { |k| review&.dig('attributes', k).to_s.empty? }.join(', ')}"
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
     a = loc["attributes"]
     puts "#{a['locale']} campos presentes #{a.select { |_, val| !val.to_s.empty? }.keys.join(', ')}"
@@ -88,6 +92,8 @@ end
 get("builds", {"filter[app]" => id, "sort" => "-uploadedDate", "limit" => 3, "include" => "preReleaseVersion"}).each do |b|
   puts b["attributes"].slice("version", "processingState", "expired")
 end
-get("apps/#{id}/subscriptionGroups").each do |g|
+grupos = get("apps/#{id}/subscriptionGroups")
+puts "Grupos de suscripción #{grupos.size}"
+grupos.each do |g|
   get("subscriptionGroups/#{g['id']}/subscriptions").each { |s| puts s["attributes"].slice("productId","state") }
 end
