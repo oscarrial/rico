@@ -1,5 +1,6 @@
 diario-light
 valorar-light
 ficha-dark
+mapa-light
 listas-light
 resumen-dark

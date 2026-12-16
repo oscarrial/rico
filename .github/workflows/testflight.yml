@@ -69,7 +69,21 @@ jobs:
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           test "$(gh run view "$RUN_ID" --json workflowName,conclusion,headBranch --jq '[.workflowName,.conclusion,.headBranch] | join("/")')" = "Capturas/success/$GITHUB_REF_NAME"
           gh run download "$RUN_ID" -n capturas --dir build/ficha
-      - name: Completar campos vacíos y añadir capturas al borrador español
+      - name: Exportar PNG RGB sin cambiar dimensiones ni colores
+        run: |
+          if ! command -v convert >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y imagemagick
+          fi
+          while read -r nombre; do
+            [[ "$nombre" =~ ^[a-z]+-(light|dark)$ ]]
+            archivo="build/ficha/capturas/$nombre.png"
+            test "$(identify -format '%[opaque]' "$archivo" | tr '[:upper:]' '[:lower:]')" = "true"
+            convert "$archivo" -alpha off -define png:exclude-chunks=date,time "PNG24:$archivo.rgb.png"
+            compare -metric AE "$archivo" "$archivo.rgb.png" null:
+            mv "$archivo.rgb.png" "$archivo"
+          done < marketing/app-store/capturas.txt
+      - name: Añadir capturas al borrador español
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
