@@ -96,7 +96,7 @@ public struct AccesoView: View {
                     MensajeError(error: error)
                 }
 
-                Text("Al continuar aceptas los [términos](https://rico.app/terminos) y la [política de privacidad](https://rico.app/privacidad).", bundle: .module)
+                Text("Al continuar aceptas los [términos](https://intelia-group.com/terminos-rico.html) y la [política de privacidad](https://intelia-group.com/privacidad-rico.html).", bundle: .module)
                     .font(.rico(.footnote, peso: .semibold))
                     .foregroundStyle(Color.ricoSecundario)
                     .multilineTextAlignment(.center)

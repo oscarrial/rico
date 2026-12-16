@@ -13,8 +13,8 @@ public struct PaywallView: View {
     @State private var aviso: String?
     @State private var gestionando = false
 
-    static let terminos = URL(string: "https://rico.app/terminos")!
-    static let privacidad = URL(string: "https://rico.app/privacidad")!
+    static let terminos = URL(string: "https://intelia-group.com/terminos-rico.html")!
+    static let privacidad = URL(string: "https://intelia-group.com/privacidad-rico.html")!
 
     public init() {}
 
