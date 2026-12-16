@@ -26,7 +26,7 @@ def cargar_arte(id, versiones)
     end
     estado = imagen.dig("attributes","state")
     puts "#{nombre} #{estado} #{imagen.dig('attributes','specId')}"
-    abort("Imagen pendiente de validación") unless %w[COMPLETE READY_FOR_REVIEW APPROVED].include?(estado)
+    abort("Imagen pendiente de validación") unless %w[COMPLETE PREPARE_FOR_SUBMISSION READY_FOR_REVIEW APPROVED].include?(estado)
     data = {type: "appAssetLibraryPlacements", attributes: {placementType: tipo},
             relationships: {image: {data: imagen.slice("type","id")}, appStoreVersionLocalization: {data: loc.slice("type","id")}}}
     request(Net::HTTP::Post, "appAssetLibraryPlacements", {}, data)
