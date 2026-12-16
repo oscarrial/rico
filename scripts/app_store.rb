@@ -17,7 +17,8 @@ sig = OpenSSL::ASN1.decode(der).value.map { |v| v.value.to_s(2).rjust(32, 0.chr)
 TOKEN = msg + "." + b64(sig)
 
 def request(method, path, query = {}, data = nil)
-  url = URI("https://api.appstoreconnect.apple.com/v1/" + path)
+  version = path.start_with?("appAvailabilities/") || path == "appAvailabilities" ? "v2" : "v1"
+  url = URI("https://api.appstoreconnect.apple.com/#{version}/" + path)
   url.query = URI.encode_www_form(query) unless query.empty?
   req = method.new(url)
   req["Authorization"] = "Bearer " + TOKEN
@@ -43,6 +44,11 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["excluir_china"]
+  require_relative "territorios"
+  excluir_china(id)
+  exit
+end
 if ARGV == ["premium"]
   require_relative "ficha"
   require_relative "premium"
