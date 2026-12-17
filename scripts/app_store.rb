@@ -121,10 +121,21 @@ if ARGV == ["vincular"]
   v = versions.find { |f| f.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" && f.dig("attributes","versionString") == "1.0" }
   abort("Falta el borrador") unless v
   ruta = "appStoreVersions/#{v['id']}"
-  builds = get("builds", {"filter[app]" => id, "filter[version]" => numero, "filter[processingState]" => "VALID"})
-  b = builds.find do |fila|
-    !fila.dig("attributes","expired") && get("builds/#{fila['id']}/preReleaseVersion").dig("attributes","version") == "1.0"
+  # Para la actualización de enlaces de Rico 1.0, espera como máximo 30 minutos.
+  b = nil
+  intentos = numero == "61" ? 31 : 1
+  intentos.times do |i|
+    builds = get("builds", {"filter[app]" => id, "filter[version]" => numero, "filter[processingState]" => "VALID"})
+    b = builds.find do |fila|
+      !fila.dig("attributes","expired") && get("builds/#{fila['id']}/preReleaseVersion").dig("attributes","version") == "1.0"
+    end
+    break if b || i == intentos - 1
+    puts "Esperando a que Apple valide la compilación #{numero}"
+    sleep 60
   end
+  v = get(ruta)
+  abort("El borrador ha cambiado") unless v.dig("attributes","appStoreState") == "PREPARE_FOR_SUBMISSION" &&
+    v.dig("attributes","versionString") == "1.0" && v.dig("attributes","releaseType") == "MANUAL"
   abort("Compilación todavía no válida") unless b
   actual = get("#{ruta}/build")
   if actual && actual["id"] != b["id"]
