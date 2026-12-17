@@ -193,7 +193,15 @@ grupos = get("apps/#{id}/subscriptionGroups")
 puts "Grupos de suscripción #{grupos.size}"
 grupos.each do |g|
   puts "Grupo #{g.dig('attributes','referenceName')}"
-  get("subscriptionGroups/#{g['id']}/subscriptions").each { |s| puts s["attributes"].slice("productId","state") }
+  base = "subscriptionGroups/#{g['id']}"
+  get("#{base}/subscriptionGroupLocalizations").each { |l| puts l["attributes"].slice("locale","name","state") }
+  get("#{base}/subscriptions").each do |plan|
+    puts plan["attributes"].slice("productId","state","groupLevel","subscriptionPeriod","name")
+    sub = "subscriptions/#{plan['id']}"
+    get("#{sub}/subscriptionLocalizations").each { |l| puts l["attributes"].slice("locale","name","state","description") }
+    get("#{sub}/planAvailabilities").each { |a| puts a["attributes"].slice("planType","availableInNewTerritories") }
+    puts get("#{sub}/appStoreReviewScreenshot")&.dig("attributes","assetDeliveryState","state")
+  end
 end
 
 # Las cargas aún en procesamiento no siempre aparecen en /builds.
