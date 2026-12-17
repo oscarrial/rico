@@ -127,6 +127,27 @@ enum DatosDemo {
 import SwiftUI
 import Captura
 import Premium
+
+/// Solo para -captura premium, donde simctl no inicia la sesión de StoreKit de Xcode.
+/// Tarifas españolas sin oferta introductoria. No procesa compras.
+private struct TiendaCaptura: TiendaPremium {
+    func productos(ids: [String]) async throws -> [ProductoPremium] {
+        let formato = Decimal.FormatStyle.Currency(code: "EUR", locale: Locale(identifier: "es_ES"))
+        return [(ProductosPremium.anual, ProductoPremium.Periodo.anual, 1999),
+                (ProductosPremium.mensual, .mensual, 299)].compactMap { id, periodo, centimos in
+            guard ids.contains(id) else { return nil }
+            let precio = Decimal(centimos) / 100
+            return ProductoPremium(id: id, periodo: periodo, precioTexto: precio.formatted(formato),
+                                   precio: precio, formatoPrecio: formato)
+        }
+    }
+
+    func derechosActuales() async -> [DerechoPremium] { [] }
+    func comprar(_ id: String) async throws -> ResultadoCompra { .cancelado }
+    func restaurar() async throws {}
+    func cambios() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+}
+
 import Visitas
 
 /// Lleva la raíz a la pantalla pedida con `-captura`.
@@ -134,6 +155,7 @@ struct PantallaCapturaModifier: ViewModifier {
     let pantalla: ModoCaptura.Pantalla?
     let restaurante: Restaurante?
     let premium: EstadoPremium
+    @State private var tiendaCaptura = EstadoPremium(tienda: TiendaCaptura(), cache: nil)
     @Binding var pestana: RaizView.Pestana
     @Binding var bienvenidaVista: Bool
     @Binding var mostrandoCuenta: Bool
@@ -158,7 +180,7 @@ struct PantallaCapturaModifier: ViewModifier {
                 switch pantalla {
                 case .premium:
                     PaywallView()
-                        .environment(premium)
+                        .environment(tiendaCaptura)
                 case .ficha:
                     if let restaurante {
                         NavigationStack { FichaRestauranteView(restaurante: restaurante) }
