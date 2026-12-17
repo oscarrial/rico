@@ -195,3 +195,10 @@ grupos.each do |g|
   puts "Grupo #{g.dig('attributes','referenceName')}"
   get("subscriptionGroups/#{g['id']}/subscriptions").each { |s| puts s["attributes"].slice("productId","state") }
 end
+
+# Las cargas aún en procesamiento no siempre aparecen en /builds.
+get("apps/#{id}/buildUploads", {"limit"=>3, "sort"=>"-createdDate"}).each do |upload|
+  estado = upload.dig("attributes","state")
+  puts "Carga #{upload.dig('attributes','cfBundleVersion')}: #{estado&.fetch('state', nil)}"
+  Array(estado&.fetch("errors", nil)).each { |e| puts e.slice("code","description") }
+end
