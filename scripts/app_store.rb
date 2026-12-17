@@ -196,10 +196,13 @@ grupos.each do |g|
   base = "subscriptionGroups/#{g['id']}"
   get("#{base}/subscriptionGroupLocalizations").each { |l| puts l["attributes"].slice("locale","name","state") }
   get("#{base}/subscriptions").each do |plan|
-    puts plan["attributes"].slice("productId","state","groupLevel","subscriptionPeriod","name")
+    puts plan["attributes"].slice("productId","state","groupLevel","subscriptionPeriod","name","marketSettings")
     sub = "subscriptions/#{plan['id']}"
     get("#{sub}/subscriptionLocalizations").each { |l| puts l["attributes"].slice("locale","name","state","description") }
-    get("#{sub}/planAvailabilities").each { |a| puts a["attributes"].slice("planType","availableInNewTerritories") }
+    get("#{sub}/planAvailabilities").each do |a|
+      paises = get("subscriptionPlanAvailabilities/#{a['id']}/availableTerritories")
+      puts "Plan #{a.dig('attributes','planType')} en #{paises.map { |t| t['id'] }.join(', ')}"
+    end
     puts get("#{sub}/appStoreReviewScreenshot")&.dig("attributes","assetDeliveryState","state")
   end
 end

@@ -15,7 +15,7 @@ def preparar_premium(id, versiones)
   unless get("#{base}/subscriptionGroupLocalizations").any? { |l| l.dig("attributes","locale") == "es-ES" }
     crear("subscriptionGroupLocalizations", {locale: "es-ES", name: "Rico Premium"}, "subscriptionGroup", grupo)
   end
-  planes = [["anual","ONE_YEAR","19.99",1], ["mensual","ONE_MONTH","2.99",2]]
+  planes = [["anual","ONE_YEAR","19.99",1], ["mensual","ONE_MONTH","2.99",1]]
   planes.map do |nombre, periodo, precio, nivel|
     producto = "es.rico.app.premium.#{nombre}"
     plan = get("#{base}/subscriptions").find { |f| f.dig("attributes","productId") == producto }
@@ -31,6 +31,11 @@ def preparar_premium(id, versiones)
     [sub, plan, producto, precio]
   end.each do |sub, plan, producto, precio|
     abort("Solo se pueden configurar borradores") unless %w[MISSING_METADATA READY_TO_SUBMIT].include?(plan.dig("attributes","state"))
+    # El contenido es idéntico. Solo varía el periodo del plan.
+    if plan.dig("attributes","groupLevel") != 1
+      actualizar(plan, groupLevel: 1)
+      abort("Revisar el nivel de Premium") unless get(sub).dig("attributes","groupLevel") == 1
+    end
     formatos = get("#{sub}/planAvailabilities")
     unless formatos.any? { |f| f.dig("attributes","planType") == "UPFRONT" }
       rel = {subscription: {data: plan.slice("type","id")}, availableTerritories: {data: [{type: "territories", id: "ESP"}]}}
