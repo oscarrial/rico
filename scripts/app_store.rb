@@ -197,7 +197,7 @@ grupos.each do |g|
 end
 
 # Las cargas aún en procesamiento no siempre aparecen en /builds.
-get("apps/#{id}/buildUploads", {"limit"=>3, "sort"=>"-createdDate"}).each do |upload|
+get("apps/#{id}/buildUploads", {"limit"=>3, "sort"=>"-uploadedDate"}).each do |upload|
   estado = upload.dig("attributes","state")
   puts "Carga #{upload.dig('attributes','cfBundleVersion')}: #{estado&.fetch('state', nil)}"
   Array(estado&.fetch("errors", nil)).each { |e| puts e.slice("code","description") }
