@@ -29,6 +29,7 @@ def request(method, path, query = {}, data = nil, included: nil)
   end
   res = Net::HTTP.start(url.host, url.port, use_ssl: true) { |http| http.request(req) }
   return nil if res.code == "404" && method == Net::HTTP::Get && %w[apps/6825235952/appAvailabilityV2 apps/6825235952/appPriceSchedule].include?(path)
+  return nil if res.code == "404" && method == Net::HTTP::Get && path.match?(%r{^subscriptions/[0-9]+/appStoreReviewScreenshot$})
   unless res.is_a?(Net::HTTPSuccess)
     error = JSON.parse(res.body).fetch("errors", []).first || {}
     puts error["detail"].to_s[0,220] if %w[arte excluir_china requisitos].include?(ARGV.first) || (ARGV.first == "premium" && !path.include?("ReviewDetail"))
@@ -46,6 +47,12 @@ id = app.fetch("id")
 abort("Registro distinto") unless id == "6825235952"
 puts "Rico #{id}, idioma #{app.dig('attributes','primaryLocale')}"
 versions = get("apps/#{id}/appStoreVersions", {"filter[platform]" => "IOS", "limit" => 3})
+if ARGV == ["revision_premium"]
+  require_relative "ficha"
+  require_relative "revision_premium"
+  adjuntar_premium(id, versions)
+  exit
+end
 if ARGV == ["privacidad"]
   require_relative "ficha"
   url = URI("https://intelia-group.com/privacidad-rico.html")
@@ -120,8 +127,10 @@ if ARGV == ["vincular"]
   end
   abort("Compilación todavía no válida") unless b
   actual = get("#{ruta}/build")
-  abort("Hay otra compilación elegida") if actual && actual["id"] != b["id"]
-  unless actual
+  if actual && actual["id"] != b["id"]
+    abort("Hay otra compilación elegida") unless actual.dig("attributes","version") == "24" && numero == "61"
+  end
+  unless actual && actual["id"] == b["id"]
     request(Net::HTTP::Patch, ruta, {}, v.slice("type","id").merge(relationships: {build: {data: b.slice("type","id")}}))
   end
   abort("No se pudo confirmar la selección") unless get("#{ruta}/build")["id"] == b["id"]
@@ -143,6 +152,7 @@ if ARGV == ["preparar_ficha"] || ARGV == ["textos"]
   preparar(id, versions, solo_texto: ARGV == ["textos"])
   exit
 end
+puts get("apps/#{id}", {"fields[apps]"=>"contentRightsDeclaration"})["attributes"].slice("contentRightsDeclaration")
 get("apps/#{id}/appInfos").each do |info|
   puts "Categoría #{get("appInfos/#{info['id']}/primaryCategory")&.fetch("id")}"
   puts info["attributes"].slice("appStoreState","state","appInfoState")
@@ -155,9 +165,11 @@ versions.each do |v|
   puts v["attributes"].slice("versionString", "appStoreState", "releaseType")
   puts "Copyright presente #{!v.dig('attributes','copyright').to_s.empty?}"
   review = get("appStoreVersions/#{v['id']}/appStoreReviewDetail")
+  puts "Acceso necesario #{review&.dig('attributes','demoAccountRequired')}"
   campos = %w[contactFirstName contactLastName contactPhone contactEmail demoAccountName demoAccountPassword notes]
   puts "Campos de revisión vacíos #{campos.select { |k| review&.dig('attributes', k).to_s.empty? }.join(', ')}"
   get("appStoreVersions/#{v['id']}/appStoreVersionLocalizations").each do |loc|
+    puts loc["attributes"].slice("supportUrl")
     get("appStoreVersionLocalizations/#{loc['id']}/placements", {"include"=>"image"}).each do |e|
       next if e.dig("attributes","placementType") == "APP_SCREENSHOT"
       puts e["attributes"].slice("placementType","state")

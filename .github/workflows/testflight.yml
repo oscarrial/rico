@@ -25,6 +25,7 @@ on:
           - requisitos
           - derechos
           - privacidad
+          - revision_premium
       compilacion:
         description: Número de compilación ya procesada para vincular al borrador
         type: string
@@ -60,7 +61,7 @@ jobs:
           TAREA: ${{ inputs.tarea }}
         run: ruby scripts/app_store.rb "$TAREA"
   ficha:
-    if: inputs.tarea == 'preparar_ficha'
+    if: inputs.tarea == 'preparar_ficha' || inputs.tarea == 'revision_premium'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,6 +82,11 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y imagemagick
           fi
+          lista=marketing/app-store/capturas.txt
+          if [[ "${{ inputs.tarea }}" == "revision_premium" ]]; then
+            lista=build/lista.txt
+            echo premium-light > "$lista"
+          fi
           while read -r nombre; do
             [[ "$nombre" =~ ^[a-z]+-(light|dark)$ ]]
             archivo="build/ficha/capturas/$nombre.png"
@@ -88,13 +94,14 @@ jobs:
             convert "$archivo" -alpha off -define png:exclude-chunks=date,time "PNG24:$archivo.rgb.png"
             compare -metric AE "$archivo" "$archivo.rgb.png" null:
             mv "$archivo.rgb.png" "$archivo"
-          done < marketing/app-store/capturas.txt
+          done < "$lista"
       - name: Añadir capturas al borrador español
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: ruby scripts/app_store.rb preparar_ficha
+          TAREA: ${{ inputs.tarea }}
+        run: ruby scripts/app_store.rb "$TAREA"
   subir:
     if: inputs.tarea == 'subir'
     name: Subir a TestFlight
